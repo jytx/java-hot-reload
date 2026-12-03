@@ -70,8 +70,20 @@ export interface ProjectConfig {
   mvnPath: string;
   javaHome: string;
   mvnArgs: string[];
+  /**
+   * 编译方式：
+   * - 'fast'（默认）：用 javac 精确编译要热更新的那几个 .java —— mvn compile 是模块级的，
+   *   几千个源文件的模块即便只做增量也要 30 秒以上，而热更新通常只改一两个文件，
+   *   javac 只要几秒。编译不了时自动回退到 mvn 编译整个模块。
+   * - 'maven'：始终用 mvn 编译整个模块（以前的行为）。项目依赖 maven 的那套编译配置
+   *   （自定义插件、annotation processor 等）而 javac 编不了时选它。
+   */
+  compileMode: CompileMode;
   modules: ModuleBinding[];
 }
+
+/** 编译方式：javac 精确编译（快）还是 mvn 编译整个模块 */
+export type CompileMode = 'fast' | 'maven';
 
 export interface LedgerRecord {
   id: string;
@@ -138,5 +150,6 @@ export const createEmptyProject = (): ProjectConfig => ({
   mvnPath: 'mvn',
   javaHome: '',
   mvnArgs: [...DEFAULT_MVN_ARGS],
+  compileMode: 'fast',
   modules: [],
 });

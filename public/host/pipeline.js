@@ -19,6 +19,24 @@ const remoteDeploy = require('./arthas/remote-deploy.js');
 const nodeRunner = require('./arthas/node-runner.js');
 const { effectiveUserOf } = require('./ssh/command-wrap.js');
 const { compile, compileTargetOf, COMPILE_TIMEOUT_MS, CANCELLED_MESSAGE } = require('./build/local-build.js');
+const javacBuild = require('./build/javac-build.js');
+const classpathCache = require('./build/classpath-cache.js');
+const { PLUGIN_DATA_DIR } = require('./local-files.js');
+
+/**
+ * classpath 缓存放在哪：默认插件数据目录，单测换成临时目录（不碰真实数据）
+ * @type {() => string}
+ */
+let classpathCacheDirProvider = () => PLUGIN_DATA_DIR;
+
+/**
+ * 更换 classpath 缓存目录的提供者（给单测用）
+ * @param {() => string} provider - 新的提供者
+ * @returns {void}
+ */
+const setClasspathCacheDirProvider = (provider) => {
+  classpathCacheDirProvider = provider;
+};
 
 /**
  * 目标节点（结构见 src/types/run.ts 的 TargetProcess）
@@ -84,13 +102,13 @@ const { compile, compileTargetOf, COMPILE_TIMEOUT_MS, CANCELLED_MESSAGE } = requ
 const runs = new Map();
 
 /**
- * 编译：<rootPath>/<moduleDir> 下跑 mvn compile，输出逐行推日志
+ * 用 mvn 编译整个模块：<rootPath>/<moduleDir> 下跑 mvn compile，输出逐行推给调用方
  * @param {string} buildId - 批次号
  * @param {PrepareRequestLike} req - 准备请求
  * @param {RunRecord} record - 批次登记
  * @returns {Promise<void>} 编译结束后落定
  */
-const compileModule = async (buildId, req, record) => {
+const mavenCompile = async (buildId, req, record) => {
   const target = compileTargetOf(req.project, req.module.moduleDir);
   const args = [...target.args, 'compile'];
   // 先推一条，渲染层据此知道这一次的批次号
@@ -99,7 +117,8 @@ const compileModule = async (buildId, req, record) => {
     {
       cwd: target.cwd,
       command: target.command,
-      args: target.args,
+      // 目标由这里给全：local-build 的 compile() 不再统一补 'compile'
+      args: [...target.args, 'compile'],
       javaHome: req.project.javaHome,
       timeoutMs: COMPILE_TIMEOUT_MS,
       onLine: (line) => emitLog(buildId, 'info', line),
@@ -111,17 +130,96 @@ const compileModule = async (buildId, req, record) => {
 };
 
 /**
+ * 用 javac 精确编译要热更新的那几个 .java
+ *
+ * mvn compile 是模块级的：几千个源文件的模块，即便只做增量也要重新扫描全部源文件，
+ * 实测 35 秒起步；而热更新通常只改了一两个文件，javac 直接编译它们只要几秒。
+ *
+ * 依赖 classpath 由 mvn dependency:build-classpath 一次性生成并缓存（见 classpath-cache.js）。
+ * @param {string} buildId - 批次号
+ * @param {PrepareRequestLike} req - 准备请求
+ * @param {RunRecord} record - 批次登记
+ * @returns {Promise<string>} 产物所在目录（模块的 target/hot-reload-classes）
+ */
+const fastCompile = async (buildId, req, record) => {
+  const moduleDir = req.module.moduleDir;
+  const resolved = await classpathCache.resolveClasspathOf({
+    project: req.project,
+    moduleDir,
+    dataDir: classpathCacheDirProvider(),
+    onLine: (line) => emitLog(buildId, 'info', line),
+    spawn,
+    env: process.env,
+    timeoutMs: COMPILE_TIMEOUT_MS,
+  });
+  const command = javacBuild.javacCommandOf({
+    project: req.project,
+    moduleDir,
+    javaFiles: [req.javaFile],
+    classpath: resolved.classpath,
+    javaMajor: javacBuild.javaMajorOfHome(req.project.javaHome),
+  });
+  javacBuild.cleanOutputDir(command.outputDir);
+  emitLog(
+    buildId,
+    'info',
+    `精确编译 ${req.javaFile}（依赖 classpath ${resolved.cached ? '用缓存' : '已生成'}）：${command.command}`,
+  );
+  await compile(
+    {
+      cwd: command.outputDir,
+      command: command.command,
+      args: command.args,
+      javaHome: req.project.javaHome,
+      timeoutMs: COMPILE_TIMEOUT_MS,
+      onLine: (line) => emitLog(buildId, 'info', line),
+      signal: record.controller.signal,
+    },
+    { spawn, env: process.env },
+  );
+  emitLog(buildId, 'ok', `精确编译 ${req.javaFile}：完成`);
+  return command.outputDir;
+};
+
+/**
+ * 编译：优先 javac 精确编译，编译不了（缺依赖、classpath 拿不到等）就回退 mvn 编译整个模块
+ *
+ * 回退是兜底，不是常态：javac 编译不了时说明这个项目离不开 maven 的那套编译配置，
+ * 那就老老实实编译整个模块，慢一点但结果与以前一样。
+ * @param {string} buildId - 批次号
+ * @param {PrepareRequestLike} req - 准备请求
+ * @param {RunRecord} record - 批次登记
+ * @returns {Promise<string | null>} 产物所在目录；null 表示用 mvn 的 target/classes
+ */
+const compileModule = async (buildId, req, record) => {
+  if (req.project.compileMode !== 'maven') {
+    try {
+      return await fastCompile(buildId, req, record);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      // 中止不是「编译不了」：直接往外抛，不回退（回退了会接着编译，用户点了中止却还在编译）
+      if (message === CANCELLED_MESSAGE) throw err;
+      emitLog(buildId, 'warn', `javac 精确编译失败（${message}），改用 mvn 编译整个模块`);
+    }
+  }
+  await mavenCompile(buildId, req, record);
+  return null;
+};
+
+/**
  * 收集编译产物并校验 class 主版本号（实现在 class-files.js，这里只负责打日志）
  * @param {string} buildId - 批次号
  * @param {PrepareRequestLike} req - 准备请求
+ * @param {string | null} classesDir - 产物所在目录；null 表示用 mvn 的 target/classes
  * @returns {Promise<{files: remoteDeploy.ClassFileLike[], majorVersion: number, mainClassName: string}>} 产物信息
  */
-const collectArtifacts = async (buildId, req) => {
+const collectArtifacts = async (buildId, req, classesDir) => {
   const artifacts = await classFiles.collectArtifactsOf(
     req.project.rootPath,
     req.module.moduleDir,
     req.className,
     req.targetJavaMajorVersion,
+    classesDir === null ? undefined : classesDir,
   );
   emitLog(buildId, 'info', `产物 ${artifacts.files.length} 个 class，主版本号 ${artifacts.majorVersion}`);
   if (artifacts.staleNames.length > 0) {
@@ -178,9 +276,9 @@ const prepare = async (req) => {
   };
   runs.set(buildId, record);
   try {
-    await compileModule(buildId, req, record);
+    const classesDir = await compileModule(buildId, req, record);
     if (record.cancelled) throw new Error(CANCELLED_MESSAGE);
-    const artifacts = await collectArtifacts(buildId, req);
+    const artifacts = await collectArtifacts(buildId, req, classesDir);
     const upload = await remoteDeploy.uploadClassFiles({
       servers: req.servers,
       classFiles: artifacts.files,
@@ -292,4 +390,4 @@ const cancelRun = (buildId) => {
   record.controller.abort();
 };
 
-module.exports = { prepare, execute, cancelRun };
+module.exports = { prepare, execute, cancelRun, setClasspathCacheDirProvider };

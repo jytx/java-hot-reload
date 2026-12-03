@@ -9,7 +9,7 @@
  * （模块绑定、台账都靠 id 关联，没有 id 的条目无法被引用），保证落库脏数据不致崩溃。
  * 只有 load* / save* 接触 window.utools。
  */
-import type { ServerConfig, ProjectConfig, ModuleBinding, LedgerRecord, AuthType, ServerEnv } from '../types/config';
+import type { ServerConfig, ProjectConfig, ModuleBinding, LedgerRecord, AuthType, ServerEnv, CompileMode } from '../types/config';
 import { SERVER_DEFAULTS, DEFAULT_MVN_ARGS } from '../types/config';
 import type { NodeResult, TargetProcess, RunStatus } from '../types/run';
 
@@ -23,6 +23,7 @@ export const STORAGE_KEYS = Object.freeze({
 
 const AUTH_TYPES: readonly AuthType[] = ['password', 'privateKey'];
 const SERVER_ENVS: readonly ServerEnv[] = ['test', 'prod'];
+const COMPILE_MODES: readonly CompileMode[] = ['fast', 'maven'];
 const RUN_STATUSES: readonly RunStatus[] = ['pending', 'running', 'ok', 'failed', 'skipped'];
 
 // ---- 值读取助手：字段缺失 / 类型不符时回退 ----
@@ -122,6 +123,7 @@ const parseProject = (raw: unknown): ProjectConfig | null => {
     javaHome: asString(record.javaHome, ''),
     // 空数组是用户合法的选择（不带参数）；字段缺失或类型不对才回到默认参数
     mvnArgs: Array.isArray(record.mvnArgs) ? asStringList(record.mvnArgs) : [...DEFAULT_MVN_ARGS],
+    compileMode: asEnum<CompileMode>(record.compileMode, COMPILE_MODES, 'fast'),
     modules: parseList(record.modules, parseModule),
   };
 };

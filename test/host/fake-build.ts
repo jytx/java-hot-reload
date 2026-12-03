@@ -5,6 +5,9 @@
  * 所以要替换它必须在 pipeline.js 被加载之前动手——本模块在被 import 时就替换好了。
  * 测试文件里要把本模块 import 在 public/host/pipeline.js 之前。
  */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
 /** 假编译进程的一次调用 */export interface FakeBuildCall {
   command: string;
   args: string[];
@@ -20,6 +23,21 @@ export interface FakeBuildOptions {
   exitCode: number;
   /** 为 true 时进程不自己结束（超时用例） */
   hold: boolean;
+  /**
+   * `mvn dependency:build-classpath` 时写出的 classpath 内容。
+   * 不给就当作没生成出来（classpath-cache 读不到文件，按「生成失败」处理并回退 mvn）。
+   */
+  classpathOutput?: string;
+  /**
+   * javac 时写出的 class 文件：包路径与主版本号（输出目录取 javac 命令里的 -d）。
+   * 不给就当作 javac 什么都没编出来（收集产物时会找不到主 class）。
+   */
+  javacClass?: { packagePath: string; majorVersion: number };
+  /**
+   * javac 的退出码；不给就用 exitCode。
+   * 回退用例要用它：javac 失败、mvn 成功，两者退出码不同。
+   */
+  javacExitCode?: number;
 }
 
 /** 假编译进程的状态 */
@@ -62,6 +80,30 @@ const installFakeBuild = (): FakeBuildState => {
   const childProcess = createRequire(import.meta.url)('child_process') as {
     spawn: unknown;
   };
+  /**
+   * 按命令内容产出文件：真实的 mvn 与 javac 都会写文件，假的也得写，
+   * 否则「编译产物收集」那一步在测试里永远拿不到东西。
+   * @param command - 执行的命令
+   * @param args - 命令参数
+   * @returns {void}
+   */
+  const produceFiles = (command: string, args: string[]): void => {
+    // mvn dependency:build-classpath：按 -Dmdep.outputFile= 写出 classpath 文件
+    const outputArg = args.find((arg) => arg.startsWith('-Dmdep.outputFile='));
+    if (outputArg !== undefined && state.options.classpathOutput !== undefined) {
+      const file = outputArg.slice('-Dmdep.outputFile='.length);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, state.options.classpathOutput);
+    }
+    // javac：按 -d 写出 class 文件（输出目录取命令里的真实值）
+    const outputIndex = args.indexOf('-d');
+    if (outputIndex >= 0 && state.options.javacClass !== undefined) {
+      const dir = join(args[outputIndex + 1] ?? '', state.options.javacClass.packagePath);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'A.class'), classHeaderOf(state.options.javacClass.majorVersion));
+    }
+    void command;
+  };
   childProcess.spawn = (
     command: string,
     args: string[],
@@ -73,6 +115,7 @@ const installFakeBuild = (): FakeBuildState => {
       cwd: options.cwd,
       javaHome: options.env.JAVA_HOME,
     });
+    produceFiles(command, args);
     const handlers: Record<string, (payload?: unknown) => void> = {};
     const child = {
       stdout: {
@@ -91,7 +134,12 @@ const installFakeBuild = (): FakeBuildState => {
       },
     };
     if (!state.options.hold) {
-      setTimeout(() => handlers.close?.(state.options.exitCode), 5);
+      // javac 用自己的退出码（回退用例要 javac 失败、mvn 成功）
+      const isJavac = command.endsWith('javac');
+      const code = isJavac && state.options.javacExitCode !== undefined
+        ? state.options.javacExitCode
+        : state.options.exitCode;
+      setTimeout(() => handlers.close?.(code), 5);
     }
     return child;
   };

@@ -166,6 +166,30 @@ const submit = (): void => {
           <span class="danger-text">{{ mvnArgsEcho.error }}</span>
         </template>
       </p>
+      <div class="field">
+        <span class="field-label">编译方式</span>
+        <span class="radio-row">
+          <label class="radio">
+            <input type="radio" value="fast" :checked="form.compileMode === 'fast'"
+              @change="form.compileMode = 'fast'" />精确编译（快）
+          </label>
+          <label class="radio">
+            <input type="radio" value="maven" :checked="form.compileMode === 'maven'"
+              @change="form.compileMode = 'maven'" />mvn 编译整个模块
+          </label>
+        </span>
+      </div>
+      <p class="form-hint" data-role="compile-mode-hint">
+        <template v-if="form.compileMode === 'fast'">
+          只用 javac 编译要热更新的那一个 .java（连带它的内部类），几秒就好；
+          mvn compile 是模块级的，几千个源文件时即便只做增量也要 30 秒以上。
+          编译不了（缺依赖、classpath 拿不到）时自动回退到 mvn 编译整个模块，不会失败。
+        </template>
+        <template v-else>
+          每次都用 mvn 编译整个模块（以前的行为）。依赖 maven 那套编译配置
+          （自定义插件、annotation processor 等）而 javac 编不了时选它。
+        </template>
+      </p>
     </fieldset>
 
     <fieldset class="fsection">

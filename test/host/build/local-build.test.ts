@@ -78,7 +78,8 @@ const makeSpawn = (options: FakeOptions): FakeSpawn => {
 const makeRequest = (overrides: Partial<Parameters<typeof compile>[0]> = {}) => ({
   cwd: '/code/demo/demo-order',
   command: '/opt/maven/bin/mvn',
-  args: ['-o', '-Dcheckstyle.skip=true', '-q'],
+  // 参数由调用方给全（目标也在里面）：compile() 不再统一补 'compile'
+  args: ['-o', '-Dcheckstyle.skip=true', '-q', 'compile'],
   javaHome: '/jdk8',
   timeoutMs: 60000,
   onLine: (): void => {},

@@ -24,6 +24,7 @@ const CANCELLED_MESSAGE = '已取消';
  * @property {string} mvnPath mvn 可执行文件
  * @property {string} javaHome 编译用 JDK
  * @property {string[]} mvnArgs mvn 参数（不含 compile 目标）
+ * @property {'fast' | 'maven'} [compileMode] 编译方式：fast 走 javac 精确编译，maven 走 mvn 编译整个模块
  */
 
 /**
@@ -31,7 +32,7 @@ const CANCELLED_MESSAGE = '已取消';
  * @typedef {object} CompileRequest
  * @property {string} cwd 工作目录（模块目录）
  * @property {string} command mvn 可执行文件
- * @property {string[]} args mvn 参数（不含 compile 目标）
+ * @property {string[]} args 完整参数（含目标：mvn 是 compile / dependency:build-classpath，javac 是完整的编译参数）
  * @property {string} javaHome 编译用 JDK
  * @property {number} timeoutMs 超时上限（毫秒）
  * @property {(line: string) => void} onLine 输出一行
@@ -128,7 +129,9 @@ const compile = (request, deps) =>
     }, request.timeoutMs);
 
     try {
-      child = deps.spawn(request.command, [...request.args, 'compile'], {
+      // 参数由调用方给全：mvn 的目标（compile / dependency:build-classpath）与 javac 的编译参数不一样，
+      // 这里不再统一补 'compile' —— 补错了 javac 会把 'compile' 当成源文件
+      child = deps.spawn(request.command, [...request.args], {
         cwd: request.cwd,
         env: { ...deps.env, JAVA_HOME: request.javaHome },
       });

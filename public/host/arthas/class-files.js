@@ -196,12 +196,15 @@ const isClassTooNew = (classMajorVersion, targetJavaMajorVersion) => {
  * @param {string} moduleDir - 模块目录（相对工程根目录）
  * @param {string} className - 类全名
  * @param {number | null} targetJavaMajorVersion - 目标 JVM 的 Java 主版本号；null 表示没探测过，跳过校验
+ * @param {string} [classesDir] - class 文件所在根目录；不给就用模块的 target/classes
+ *   （javac 精确编译的产物在 target/hot-reload-classes 下，这时要传进来）
  * @returns {Promise<CompileArtifacts>} 产物信息
  * @throws {Error} 找不到编译产物，或 class 主版本号高于目标 JVM
  */
-const collectArtifactsOf = async (rootPath, moduleDir, className, targetJavaMajorVersion) => {
+const collectArtifactsOf = async (rootPath, moduleDir, className, targetJavaMajorVersion, classesDir) => {
   const simpleName = simpleNameOf(className);
-  const packageDir = path.join(classesDirOf(rootPath, moduleDir), packagePathOf(className));
+  const baseDir = classesDir === undefined ? classesDirOf(rootPath, moduleDir) : classesDir;
+  const packageDir = path.join(baseDir, packagePathOf(className));
   /** @type {CollectedClassFile[]} */
   let files = [];
   /** @type {string[]} */

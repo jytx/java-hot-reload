@@ -2,7 +2,7 @@
 
 ZTools 插件：把「改一个 Java 文件 → 热更新到内网多台服务器的多个节点」收进一个窗口，选完文件点一次按钮。
 
-主干做法为：**本地 mvn 编译 → 上传 `.class` → 远端 `sc -d` 取 `classLoaderHash` → Arthas `retransform` 批处理替换**。不在服务器端做 `mc` 编译，本机也不装 Arthas。
+主干做法为：**本地编译 → 上传 `.class` → 远端 `sc -d` 取 `classLoaderHash` → Arthas `retransform` 批处理替换**。不在服务器端做 `mc` 编译，本机也不装 Arthas。本地编译默认走 **javac 精确编译**（只编译要热更新的那个 `.java`，实测 2.5 秒），也可切回 **mvn 编译整个模块**。
 
 ## 功能
 
@@ -12,7 +12,8 @@ ZTools 插件：把「改一个 Java 文件 → 热更新到内网多台服务�
 - **生产环境保护**：所选节点含生产环境服务器时，编译并上传后先弹确认框，展示「服务器当前运行版本（`jad`）」与「本地本次编译结果（独立 JVM 运行 `HrDecompile`）」的行级源码差异（两边走同一个 Arthas 反编译器，格式差异抵消；当前版本一致的服务器自动合并展示）
 - **服务器管理**：维护 SSH 连接（密码 / 私钥两种认证，表单内「测试连接」）与远端热更新路径（`java`、`arthas-boot.jar`、Arthas 版本、上传目录），区分测试 / 生产环境，按「主机:端口 + 用户名」防重；卡片提供只读「探测」（含 60 秒缓存与「重新探测」），未装 Arthas 时可一键跳到 Arthas 页并预选该服务器
 - **切换执行身份**：服务器可配「开始时发送文本」（如 `su - appuser`），把每条远端命令切到另一个用户身份下执行 —— SSH 登录用户是 `root`、但目标 JVM 是用别的用户启动时必需（非 root 不能 attach 别人启动的 JVM）；切换后该用户的家目录与环境变量（`$HOME`、`PATH` 等）都会跟着变，目录属主与 attach 权限按切换后的用户判定
-- **项目管理**：维护本地工程根目录、`mvn` 路径、`JAVA_HOME`、`mvn` 参数及「模块目录 → 进程特征正则 → 部署服务器」绑定；支持「扫描模块」（自动发现根目录下最深两层含 `src/main/java` 的子目录）与逐行「测试匹配」（实跑探测验证正则，未命中时列出该机全部 Java 进程）
+- **编译方式（精确编译 / mvn）**：默认用 `javac` 精确编译要热更新的那一个 `.java` —— `mvn compile` 是模块级的，几千个源文件的模块即便只做增量也要 30 秒以上（实测 link-base 模块 2275 个源文件，增量 35 秒），而 `javac` 只要 2.5 秒；产物与 `mvn` 编出来的字节码一致（内部类一并产出）。模块的依赖 classpath 由 `mvn dependency:build-classpath` 一次性生成并缓存（按 pom 的修改时间失效），之后编译不再碰 `mvn`。`javac` 编译不了时自动回退 `mvn` 编译整个模块，日志里会说明；项目里也可手动固定成 `mvn` 方式
+- **项目管理**：维护本地工程根目录、`mvn` 路径、`JAVA_HOME`、`mvn` 参数、编译方式及「模块目录 → 进程特征正则 → 部署服务器」绑定；支持「扫描模块」（自动发现根目录下最深两层含 `src/main/java` 的子目录）与逐行「测试匹配」（实跑探测验证正则，未命中时列出该机全部 Java 进程）
 - **Arthas 下载与推送安装**：拉取官方版本列表（原生下拉，外观与「镜像」完全一致；下拉末项可切到手动输入版本号），按 `aliyun → Maven Central → GitHub Releases` 顺序本机下载完整 zip 包（支持 HTTP 代理与 zip 完整性校验）并维护本地包库；一键推送安装到所选服务器的 `~/.arthas/lib/<版本>/arthas`，校验核心三个 jar，`bootJarPath` 不存在时自动补齐、已存在不覆盖（服务器配置里可开启「一并更新 boot jar」，用新包里的 boot jar 替换旧文件，替换前自动备份）；推送结束若发现 boot jar 与库不是同一个大版本，会明确提示热更新仍会失败；推送目标含生产服务器时先弹确认框
 - **热更新台账**：每次执行自动记录时间、项目 / 模块 / 类、替换的 class 文件、各节点 PID / Hash / 结果与耗时；默认「仅看未发布」筛选，支持标记已发布（保留原位且防双击误标）、单条或勾选批量复制、删除二次确认
 
@@ -33,7 +34,7 @@ java-hot-reload/
 │   └── host/                     # preload 侧 CommonJS 模块
 │       ├── ssh/                  # connection / exec-channel / exec / upload / ssh-config /
 │       │                         #   shell-quote / dir-trust / known-hosts
-│       ├── build/                # local-build.js（本地 mvn compile）
+│       ├── build/                # local-build.js（跑编译进程）、javac-build.js（精确编译）、classpath-cache.js（依赖 classpath 缓存）
 │       ├── arthas/               # arthas-remote / node-runner / remote-deploy / remote-script /
 │       │                         #   parse / probe-parse / class-files / attach-guard /
 │       │                         #   resources/HrDecompile.{java,class}
@@ -131,11 +132,12 @@ pnpm install
 4. **失败的 `retransform` 条目不自动清理**：`retransform` 失败时 Arthas 内部仍可能保留对应转换条目（`retransform -l` 可见），本期不做自动清理，属于已知行为。
 5. **主机密钥采用首次信任（TOFU）**：首次连接服务器时将主机公钥 SHA-256 指纹写入 `~/.ztools/java-hot-reload/known-hosts.json`，后续指纹变化即拒绝连接；服务器重装或更换主机密钥后需手动删除该文件中对应的 `host:port` 条目，界面内未提供「信任新指纹」按钮。
 6. **远端上传目录可信性要求**：上传根目录（`remoteWorkDir`）须为真实目录（非符号链接）、属主为登录用户或 `root`、且不允许其他用户写入（或带有 sticky 位，如 `/tmp`）；路径中不能包含单引号、反斜杠或换行。目录不存在时插件会用 `mkdir -p -m 700` 建出来（只属主可写，避免受远端 `umask` 影响而变成 group 可写、进而被自己的校验拒掉）；目录已存在时不会改动它的权限。
-7. **中止生效时机**：编译阶段点击「中止」会立即终止 `mvn` 进程；上传与取差异阶段无法中途打断，在当前步骤结束后中止且不进入替换；节点替换阶段为当前节点做完即停。
+7. **中止生效时机**：编译阶段点击「中止」会立即终止编译进程（`javac` 或 `mvn`）；上传与取差异阶段无法中途打断，在当前步骤结束后中止且不进入替换；节点替换阶段为当前节点做完即停。
 8. **残留内部类的启发式识别**：比主 class 修改时间早超过 2 秒的 `X$*.class` 会被视为上次编译的残留产物并忽略（日志给出警告）；若单次编译中主类与内部类落盘时间差超过 2 秒可能误忽略。
 9. **远端系统与版本依赖**：远端命令面向 Linux 环境（依赖 `bash`、`ps`、`timeout`、GNU `stat -c`）；探测进程清单用的是 `ps -ww -eo pid,user,lstart,args`（GNU procps 的自定义列，procps-ng 3.x 与 4.x 都认；BusyBox 的 `ps` 不支持 `-o` 自定义列）；Arthas 推送安装优先使用 `unzip`，缺失时回退 `jar xf`；Arthas 3.x 的 `arthas-boot.jar` 只认 3.x 的库版本。
 10. **生产产物动态页签 chunk 待真实宿主验证**：五个页签根组件通过 `defineAsyncComponent` 按需动态导入（`dist/assets/*Panel-*.js`），加载失败时显示错误提示而非白屏；该行为尚未在真实 ZTools 宿主与真实服务器上完成端到端实测。
-11. **「一并更新 boot jar」会动到共用文件**：`bootJarPath` 指向的 boot jar 通常被同一台机器上的多个节点共用，替换它会影响所有节点下次启动用的版本（不影响已经跑着的进程）。该开关默认关闭；开启后推送会用新包里的 `arthas-boot.jar` 替换它，原文件先备份成 `<路径>.bak-<时间戳>`，两个文件内容完全相同时不替换也不备份。库与 boot jar 必须同一个大版本（3.x 的 boot 只认 3.x 的库），大版本对不上时热更新仍会失败 —— 推送结束会在页面上明确提示这一点。
+11. **精确编译只编译选中的那个类**：同模块其它已改动的文件不会一并编译 —— 热更新的语义本来就是「只替换我改的那个类」，但若改动涉及方法签名等结构性变化，仍需先整体发布。另需注意：`javac` 用模块的 `target/classes` 里的旧产物作为同模块其它类的来源，若那些类刚被改过，`javac` 编出来的是基于旧字节码的（此时应改用 `mvn` 方式编译整个模块）。
+12. **「一并更新 boot jar」会动到共用文件**：`bootJarPath` 指向的 boot jar 通常被同一台机器上的多个节点共用，替换它会影响所有节点下次启动用的版本（不影响已经跑着的进程）。该开关默认关闭；开启后推送会用新包里的 `arthas-boot.jar` 替换它，原文件先备份成 `<路径>.bak-<时间戳>`，两个文件内容完全相同时不替换也不备份。库与 boot jar 必须同一个大版本（3.x 的 boot 只认 3.x 的库），大版本对不上时热更新仍会失败 —— 推送结束会在页面上明确提示这一点。
 
 ## 设计文档
 

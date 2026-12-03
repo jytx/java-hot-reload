@@ -102,6 +102,7 @@ export const createMockProjects = (prodDeploy: boolean): ProjectConfig[] => {
       mvnPath: '/Users/dev/Documents/application/maven/bin/mvn',
       javaHome: '/Library/Java/JavaVirtualMachines/zulu-8.jdk/Contents/Home',
       mvnArgs: [...DEFAULT_MVN_ARGS],
+      compileMode: 'fast',
       modules: [
         createModule('mod-demo', 'demo-order', deployServers),
         createModule('mod-base', 'demo-base', deployServers),

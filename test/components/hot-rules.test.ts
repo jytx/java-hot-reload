@@ -119,6 +119,7 @@ describe('preflightReasonOf', () => {
       mvnPath: 'mvn',
       javaHome: '/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home',
       mvnArgs: [],
+      compileMode: 'fast' as const,
       modules: [],
     };
     const reason = preflightReasonOf(
@@ -140,6 +141,7 @@ describe('preflightReasonOf', () => {
       mvnPath: 'mvn',
       javaHome: '/Library/Java/JavaVirtualMachines/zulu-8.jdk/Contents/Home',
       mvnArgs: [],
+      compileMode: 'fast' as const,
       modules: [],
     };
     expect(
