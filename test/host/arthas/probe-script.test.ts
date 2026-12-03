@@ -80,3 +80,16 @@ describe('探测命令的真实输出', () => {
     expect(parsed?.env.javaVersion).toBeNull();
   });
 });
+
+describe('探测命令的 ps 写法', () => {
+  it('ps 的列名后面不帶「=」：老版本 procps 不认空表头', () => {
+    const command = probeCommand('java', '/app/arthas/arthas-boot.jar');
+    // 「ps -eo pid=,user=,lstart=,args=」这种空表头写法是 procps-ng 4.x 才有的，
+    // 3.3.10 会把它当成一个列名，只打印出 PID 一列 —— user 与命令行全丢，
+    // 后面一个 java 进程都解析不出来，界面只剩「没有匹配到目标进程」
+    expect(command).not.toContain('pid=');
+    expect(command).toContain('pid,user,lstart,args');
+    // 命令行不按宽度截断：启动参数动辄上千字，截断了就匹配不上
+    expect(command).toContain('-ww');
+  });
+});

@@ -31,7 +31,9 @@ describe('bashCommand', () => {
 describe('probeCommand', () => {
   it('包含 ps 与各段标记，java 路径与 boot jar 路径走参数位', () => {
     const command = probeCommand('/usr/bin/java', '/app/arthas/arthas-boot.jar');
-    expect(command).toContain('LC_ALL=C ps -eo pid=,user=,lstart=,args=');
+    // ps 的列名后面不帶「=」：procps-ng 3.x 不认空表头写法（只打印 pid 一列）
+    expect(command).toContain('LC_ALL=C ps -ww -eo pid,user,lstart,args');
+    expect(command).not.toContain('pid=,');
     expect(command).toContain('@@HR:JAVA');
     expect(command).toContain('@@HR:LIB');
     expect(command).toContain('@@HR:BOOT');

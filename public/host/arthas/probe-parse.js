@@ -74,6 +74,9 @@ const parsePsProcesses = (text) => {
     const command = match[4].trim();
     // 只返回命令行含 java 的进程（实施约定 §5.2）
     if (!command.includes('java')) continue;
+    // 探测命令自己也会出现在 ps 里（su 与 bash 两行，命令行里带着 @@HR: 标记），
+    // 它们不是目标进程：排除掉，免得混进「该机的 java 进程」清单误导用户
+    if (command.includes('@@HR:')) continue;
     processes.push({ pid: Number(match[1]), user: match[2], command, startedAt: match[3] });
   }
   return processes;

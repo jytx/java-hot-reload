@@ -174,3 +174,31 @@ describe('parseLibAndBoot', () => {
     expect(parseLibAndBoot('')).toEqual({ versions: [], bootMajor: null });
   });
 });
+
+describe('ps 输出格式的兼容性', () => {
+  /** procps-ng 3.3.10 的 ps -eo pid,user,lstart,args 输出：带表头 */
+  const OLD_PROCPS_OUTPUT = [
+    '    PID USER                      STARTED             COMMAND',
+    ' 431804 linkcrm   Sun Jan 11 10:14:00 2026 java -Xms2048m -Xmx2048m -jar /app/link/link-base/1/link-base.jar',
+    ' 434921 linkcrm   Sun Jan 11 10:14:00 2026 java -Xms2048m -Xmx2048m -jar /app/link/link-base/2/link-base.jar',
+    '      1 root     Sun Jan 11 10:14:00 2026 /usr/lib/systemd/systemd --switched-root',
+  ].join('\n');
+
+  it('带表头的 ps 输出照样能解析出进程（表头行被跳过）', () => {
+    const processes = parsePsProcesses(OLD_PROCPS_OUTPUT);
+    expect(processes.map((item) => item.pid)).toEqual([431804, 434921]);
+    expect(processes[0]?.user).toBe('linkcrm');
+    expect(processes[0]?.command).toContain('/app/link/link-base/1/link-base.jar');
+    expect(processes[0]?.startedAt).toBe('Sun Jan 11 10:14:00 2026');
+  });
+
+  it('探测命令自己的进程不算目标进程：命令行里带着 @@HR: 标记', () => {
+    const probeOutput = [
+      ' 499938 root     Thu Dec  3 11:35:14 2026 su - linkcrm -c bash -c \'echo \'\'@@HR:JAVA\'\'\' hr java',
+      ' 499945 linkcrm  Thu Dec  3 11:35:14 2026 bash -c LC_ALL=C ps -ww -eo pid,user,lstart,args echo \'@@HR:JAVA\'',
+      ' 431804 linkcrm  Sun Jan 11 10:14:00 2026 java -jar /app/link/link-base/1/link-base.jar',
+    ].join('\n');
+    const processes = parsePsProcesses(probeOutput);
+    expect(processes.map((item) => item.pid)).toEqual([431804]);
+  });
+});

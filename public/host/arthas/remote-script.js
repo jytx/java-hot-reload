@@ -43,7 +43,14 @@ const BOOT_VERSION_COMMANDS = [
  * `Picked up JAVA_TOOL_OPTIONS: …`，版本号在第二行；只看第一行就取不到版本，整个热更新都做不了。
  */
 const PROBE_SCRIPT = [
-  'LC_ALL=C ps -eo pid=,user=,lstart=,args=',
+  // ps 的列名后面不能带「=」：
+  // 「ps -eo pid=,user=,lstart=,args=」这种「空表头」写法是 procps-ng 4.x 才有的，
+  // 3.3.10（不少 CentOS 7 / Ubuntu 16.04 的机器还是它）会把它当成一个列名，
+  // 结果只打印出 PID 一列，user 与命令行全丢 —— 后面一个 java 进程都解析不出来，
+  // 界面就只显示「没有匹配到目标进程」。
+  // 不带「=」的写法两个版本都认，代价是多一行表头（表头行不匹配进程行的格式，解析时会被跳过）。
+  // -ww：命令行不按宽度截断（有的启动参数动辄上千字，截断了就匹配不上）。
+  'LC_ALL=C ps -ww -eo pid,user,lstart,args',
   'echo \'@@HR:JAVA\';  { "$1" -version; } 2>&1',
   'echo \'@@HR:LIB\';   ls -1 "$HOME/.arthas/lib" 2>/dev/null',
   'echo \'@@HR:BOOT\';  test -f "$2" && echo yes || echo no',
