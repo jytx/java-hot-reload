@@ -58,6 +58,73 @@ describe('upload', () => {
       ),
     ).rejects.toThrow('远端文件大小不符');
   });
+
+  it('上传用的流不读 stdout 时也能结束：不能等 close 事件', async () => {
+    // 真实 ssh2 的行为（实测 ssh2 1.17）：channel 建的时候带了 emitClose: false，
+    // 'close' 只有在可读端被消费（注册了 data 监听）时才会发。
+    // 上传用的流从不读 stdout，只等 'close' 的话这个 promise 永远不落定：
+    // 界面上的进度停在 100%、按钮一直转，后面的解压与校验一步都做不了。
+    const localSize = readFileSync(SOME_READABLE_FILE).length;
+    const commands: string[] = [];
+    const client = {
+      exec: vi.fn((command: string, callback: (err: null, stream: unknown) => void) => {
+        commands.push(command);
+        if (command.startsWith('mkdir') || command.startsWith('stat ')) {
+          // 目录那两步走的是 execWithClient：它读 stdout，会拿到 close
+          const checkStream = {
+            on: (event: string, handler: (payload?: unknown) => void): unknown => {
+              if (event === 'data') handler(Buffer.from(command.startsWith('stat ') ? 'root\n' : ''));
+              if (event === 'close') setTimeout(() => handler(0), 0);
+              return checkStream;
+            },
+            stderr: { on: (): void => {} },
+            end: (): void => {},
+          };
+          callback(null, checkStream);
+          return;
+        }
+        if (command.startsWith('wc -c')) {
+          const wcStream = {
+            on: (event: string, handler: (payload?: unknown) => void): unknown => {
+              if (event === 'data') handler(Buffer.from(`${localSize}\n`));
+              if (event === 'close') setTimeout(() => handler(0), 0);
+              return wcStream;
+            },
+            stderr: { on: (): void => {} },
+            end: (): void => {},
+          };
+          callback(null, wcStream);
+          return;
+        }
+        // 写文件这条：只有 'exit'，没有 'close'（没人读 stdout 时真实 ssh2 就是这样）
+        const catStream = {
+          on: (event: string, handler: (payload?: unknown) => void): unknown => {
+            if (event === 'exit') setTimeout(() => handler(0), 0);
+            return catStream;
+          },
+          stderr: { on: (): void => {} },
+          write: (_chunk: Buffer, callback?: () => void): boolean => {
+            setTimeout(() => callback?.(), 0);
+            return true;
+          },
+          end: (): void => {},
+        };
+        callback(null, catStream);
+      }),
+    };
+
+    await expect(
+      upload(
+        client as unknown as Parameters<typeof upload>[0],
+        SOME_READABLE_FILE,
+        '/tmp/hotdeploy/A-1/A.class',
+        'root',
+        5000,
+        null,
+      ),
+    ).resolves.toEqual({ bytes: localSize });
+  });
+
   it('目录已存在（mkdir 退出码非零）时报错并中止写入', async () => {
     // 假 client：mkdir 返回退出码 1（目录已存在），后面的命令不该被发出去
     const commands: string[] = [];

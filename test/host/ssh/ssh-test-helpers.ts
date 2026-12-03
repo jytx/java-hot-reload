@@ -13,7 +13,13 @@ const TEST_FILE_URL = import.meta.url;
 export const SOME_READABLE_FILE = fileURLToPath(new URL('./ssh-modules.test.ts', TEST_FILE_URL));
 
 /**
- * 造一个假的 exec 流：记录事件回调，close 在 end 之后触发（真实 ssh2 的顺序就是这样）
+ * 造一个假的 exec 流：记录事件回调，退出码在 end 之后触发
+ *
+ * 事件顺序照着真实 ssh2 1.17 来（实测）：
+ * - 'exit' 一定发，参数是退出码 —— 与有没有人读 stdout 无关；
+ * - 'close' 只有在注册了 data 监听（流进入 flowing 模式）时才会发。
+ *   真实 ssh2 的 channel 建的时候带了 emitClose: false，没人读 stdout 就不会发 'close'。
+ *   这个差别必须体现在假流里，否则「上传传完就卡住」这类 bug 测不出来。
  * @returns 流、事件回调表与 close 的触发器
  */
 export const makeStream = (): {
@@ -30,10 +36,15 @@ export const makeStream = (): {
   const handlers: Record<string, (payload?: unknown) => void> = {};
   const written: Buffer[] = [];
   let onClose: ((code: number) => void) | undefined;
+  let onExit: ((code: number) => void) | undefined;
+  /** 有没有人读 stdout：真实 ssh2 里只有 flowing 模式才会发 data / end / close */
+  let flowing = false;
   const stream = {
     on: (event: string, handler: (payload?: unknown) => void): unknown => {
       handlers[event] = handler;
       if (event === 'close') onClose = handler as (code: number) => void;
+      if (event === 'exit') onExit = handler as (code: number) => void;
+      if (event === 'data') flowing = true;
       return stream;
     },
     stderr: {
@@ -50,7 +61,10 @@ export const makeStream = (): {
     end: (content?: Buffer): void => {
       if (content !== undefined) written.push(content);
       // 标准输入 EOF 之后，远端才收尾（真实 ssh2 的顺序）
-      setTimeout(() => onClose?.(0), 0);
+      setTimeout(() => {
+        onExit?.(0);
+        if (flowing) onClose?.(0);
+      }, 0);
     },
   };
   return { stream, handlers, written, close: () => onClose?.(0) };

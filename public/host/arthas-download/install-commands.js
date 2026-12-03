@@ -40,10 +40,16 @@ const buildUnzipDetectCommand = () => remoteCommand('command -v unzip >/dev/null
 
 /**
  * 建上传目录的父目录（上传目录本身由 upload 独占创建，不能带 -p）
+ *
+ * -m 700：新建出来的目录只属主可写。
+ * 不带 -m 时目录权限由远端的 umask 决定（umask 002 的机器上就是 775，group 可写），
+ * 紧接着的 dir-trust 校验会以「其他用户可以改动其中的目录」把自己刚建的目录拒掉。
+ * 目录已存在时 mkdir -p 不改它的权限，用户自己准备好的目录不受影响。
  * @param {string} remoteWorkDir - 上传根目录
  * @returns {string} 远端命令
  */
-const buildMkdirUploadParentCommand = (remoteWorkDir) => remoteCommand('mkdir -p "$1"', [remoteWorkDir]);
+const buildMkdirUploadParentCommand = (remoteWorkDir) =>
+  remoteCommand('mkdir -p -m 700 "$1"', [remoteWorkDir]);
 
 /**
  * 读上传根目录的属主、权限与类型（输出交给 dir-trust.js 判断能不能往里写）

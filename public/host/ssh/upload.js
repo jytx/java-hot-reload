@@ -153,11 +153,14 @@ const writeRemoteFile = (client, remotePath, content, timeoutMs, onProgress) =>
       const timer = setTimeout(() => {
         reject(new Error(`上传超过 ${limit}ms 没有结束`));
       }, limit);
-      stream.on('error', (/** @type {Error} */ err) => {
-        clearTimeout(timer);
-        reject(new Error(`写入远端文件失败：${err.message}`));
-      });
-      stream.on('close', (code) => {
+      // 远端命令结束看 'exit'，不看 'close'。
+      //
+      // ssh2 的 channel 建的时候带了 emitClose: false，'close' 只有在可读端被消费
+      // （注册了 data 监听、流进入 flowing 模式）时才会发出来。
+      // 上传用的流从不读 stdout，'close' 永远不会来，这个 promise 就一直挂着：
+      // 界面上的进度停在 100%、按钮一直转，后面的解压与校验一步都做不了。
+      // 'exit' 不管有没有人读 stdout 都会发，参数是远端命令的退出码。
+      stream.on('exit', (code) => {
         clearTimeout(timer);
         if (code !== 0) {
           reject(new Error(`写入远端文件失败，退出码 ${code}`));
@@ -179,6 +182,10 @@ const writeRemoteFile = (client, remotePath, content, timeoutMs, onProgress) =>
           },
           reject,
         );
+      });
+      stream.on('error', (/** @type {Error} */ err) => {
+        clearTimeout(timer);
+        reject(new Error(`写入远端文件失败：${err.message}`));
       });
       // 分块写：每写完一块（ssh2 确认已交出去）回报一次进度，远端 cat 不会看到块与块的边界
       let offset = 0;

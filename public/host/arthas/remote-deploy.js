@@ -156,9 +156,13 @@ const uploadClassFiles = async (params) => {
           server,
           async (client) => {
             const workDir = remoteWorkDirOf(server);
+            // -m 700：新建出来的目录只属主可写。不带 -m 时权限由远端 umask 决定
+            // （umask 002 的机器上是 775，group 可写），紧接着的 dir-trust 校验
+            // 会以「其他用户可以改动其中的目录」把自己刚建的目录拒掉。
+            // 目录已存在时 mkdir -p 不改它的权限，用户自己准备好的目录不受影响。
             const parent = await execWithClient(
               client,
-              `mkdir -p ${shellQuote(workDir)}`,
+              `mkdir -p -m 700 ${shellQuote(workDir)}`,
               UPLOAD_TIMEOUT_MS,
             );
             if (parent.code !== 0) {

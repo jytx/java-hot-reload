@@ -45,8 +45,14 @@ const pathOfCatCommand = (command: string): string | null => {
 };
 
 /**
- * 造一个假的 exec 流：end 之后异步吐出输出与退出码（真实 ssh2 就是这个顺序：
- * 先有数据，最后 close 带退出码；exec 通道拿流后立刻 end 只是为了发标准输入 EOF）
+ * 造一个假的 exec 流：end 之后异步吐出输出与退出码
+ *
+ * 事件顺序照着真实 ssh2 1.17 来（实测）：
+ * - 'exit' 一定发，参数是退出码 —— 与有没有人读 stdout 无关；
+ * - 'data' / 'end' / 'close' 只有在注册了 data 监听（流进入 flowing 模式）时才有。
+ *   真实 ssh2 的 channel 建的时候带了 emitClose: false，没人读 stdout 就不会发 'close'。
+ *   这个差别必须体现在假流里，否则「上传用完就卡住」这类 bug 测不出来。
+ *
  * 标准输入支持分块 write：上传是分块写、最后不带内容地 end，这里把各块攒起来，在 end 时一次交给 onWrite
  * @param reply - 应答内容
  * @param onWrite - 标准输入收到完整内容时的回调（上传走这条路）
@@ -54,12 +60,13 @@ const pathOfCatCommand = (command: string): string | null => {
  */
 export const makeExecStream = (reply: CommandReply, onWrite?: (content: Buffer) => void) => {
   const handlers: Record<string, (payload?: unknown) => void> = {};
-  let onClose: ((code: number) => void) | undefined;
   const received: Buffer[] = [];
+  /** 有没有人读 stdout：真实 ssh2 里只有 flowing 模式才会发 data / end / close */
+  let flowing = false;
   const stream = {
     on: (event: string, handler: (payload?: unknown) => void): unknown => {
       handlers[event] = handler;
-      if (event === 'close') onClose = handler as (code: number) => void;
+      if (event === 'data') flowing = true;
       return stream;
     },
     stderr: {
@@ -79,7 +86,12 @@ export const makeExecStream = (reply: CommandReply, onWrite?: (content: Buffer) 
         if (received.length > 0) onWrite?.(Buffer.concat(received));
         if (reply.stdout !== '') handlers.data?.(Buffer.from(reply.stdout));
         if (reply.stderr !== '') handlers['stderr:data']?.(Buffer.from(reply.stderr));
-        onClose?.(reply.code);
+        // 退出码走 'exit'：这个事件一定会发
+        handlers.exit?.(reply.code);
+        if (flowing) {
+          handlers.end?.();
+          handlers.close?.(reply.code);
+        }
       }, 0);
     },
   };

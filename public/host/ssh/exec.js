@@ -8,6 +8,11 @@
 
 /**
  * ssh2 的 exec 流：可读 stdout / stderr，结束时给出退出码，标准输入可写入并结束
+ *
+ * 事件说明（实测 ssh2 1.17）：
+ * - 'exit'：远端命令退出时发出，参数是退出码。**一定会发**，与有没有人读 stdout 无关。
+ * - 'close'：只有在可读端被消费（注册了 data 监听、流进入 flowing 模式）时才会发。
+ *   拿不到退出码时不要依赖它 —— 见 upload.js 里 writeRemoteFile 的注释。
  * @typedef {object} ExecStream
  * @property {(event: string, handler: (payload: never) => void) => unknown} on
  * @property {{ on: (event: string, handler: (payload: never) => void) => void }} stderr

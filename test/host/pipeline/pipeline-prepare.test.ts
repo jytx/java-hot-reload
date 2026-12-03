@@ -87,7 +87,11 @@ describe('prepare', () => {
   it('先递归建工作目录，再独占创建批次目录并校验属主', async () => {
     const root = await makeProjectRoot(52);
     await prepare(makeRequest(root));
-    const workDirIndex = fakeSsh.commands.findIndex((command) => command === "mkdir -p '/tmp/hotdeploy-a'");
+    // 工作目录是递归建出来的，并带上 -m 700：新建的目录只属主可写，
+    // 不然会被自己的 dir-trust 校验（group 可写即拒）挡下来
+    const workDirIndex = fakeSsh.commands.findIndex(
+      (command) => command === "mkdir -p -m 700 '/tmp/hotdeploy-a'",
+    );
     const batchDirIndex = fakeSsh.commands.findIndex((command) => command.startsWith("mkdir '/tmp/hotdeploy-a/A-"));
     expect(workDirIndex).toBeGreaterThanOrEqual(0);
     expect(batchDirIndex).toBeGreaterThan(workDirIndex);
