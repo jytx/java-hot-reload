@@ -9,6 +9,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { checkPrivateKey } = require('./private-key.js');
 
 /**
  * 插件侧的服务器配置（渲染进程传入，结构见 src/types/config.ts 的 ServerConfig）
@@ -48,9 +49,9 @@ const expandPath = (p) => (p.startsWith('~/') ? path.join(os.homedir(), p.slice(
 /**
  * 由插件侧服务器配置构建 ssh2 连接配置（认证信息二选一）
  * keepalive 60s 等价 ServerAliveInterval=60
- * @param {ServerConfigLike} config - 渲染进程传入的服务器配置
+ * @param {ServerConfigLike} config - 插件侧服务器配置
  * @returns {SshConnectConfig} ssh2 Client#connect 配置
- * @throws {Error} 私钥模式下私钥文件不可读
+ * @throws {Error} 私钥模式下私钥文件不可读，或私钥解不开（缺口令 / 口令不对 / 不是私钥）
  */
 const buildSshConfig = (config) => {
   /** @type {SshConnectConfig} */
@@ -68,6 +69,13 @@ const buildSshConfig = (config) => {
       sshConfig.privateKey = fs.readFileSync(expandPath(config.privateKeyPath));
     } catch (err) {
       throw new Error(`私钥读取失败（${config.privateKeyPath}）：${err instanceof Error ? err.message : String(err)}`);
+    }
+    // 私钥能不能解开在这里就查清楚：ssh2 是在 connect() 里才解析私钥的，
+    // 那时抛的是英文错误（"Encrypted private OpenSSH key detected, but no passphrase given"），
+    // 用户看到既不知道说的是哪个私钥、也不知道该填哪里
+    const problem = checkPrivateKey(sshConfig.privateKey, config.passphrase);
+    if (problem !== null) {
+      throw new Error(`私钥不可用（${config.privateKeyPath}）：${problem}`);
     }
     if (config.passphrase) sshConfig.passphrase = config.passphrase;
   }

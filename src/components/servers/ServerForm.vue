@@ -202,6 +202,11 @@ const runTest = async (): Promise<void> => {
               autocomplete="new-password"
             />
           </label>
+          <!-- 私钥带口令保护时必须填口令，否则连不上；这里先说明，不等到点连接才报错 -->
+          <p class="form-hint" data-role="passphrase-hint">
+            私钥口令：私钥文件带口令保护时（ssh-keygen 生成时设过口令）必须填，否则连不上；
+            没有口令保护就留空。
+          </p>
         </template>
       </div>
       <!-- 「开始时发送文本」的含义与影响：切身份后 $HOME 与属主都跟着变 -->

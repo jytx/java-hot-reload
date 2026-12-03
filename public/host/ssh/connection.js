@@ -142,7 +142,14 @@ const withTempConnection = (config, fn, timeoutMs) =>
     client.on('error', (err) => finish(() => reject(connectionErrorOf(err, /** @type {ReturnType<typeof createHostKeyGate>} */ (gate)))));
     // 远端正常断开：连接就绪后被关掉时 promise 必须落定，否则调用方一直等着
     client.on('close', () => finish(() => reject(new Error('连接被远端关闭'))));
-    client.connect(sshConfig);
+    // ssh2 在 connect() 里解析私钥，解析不了会同步抛异常（口令不对、私钥不是私钥）。
+    // 不接住的话这个异常会变成未捕获异常，promise 永不落定 —— 调用方会一直等着，
+    // 界面上的「测试连接」永远转圈，看不到任何原因
+    try {
+      client.connect(sshConfig);
+    } catch (err) {
+      finish(() => reject(err instanceof Error ? err : new Error(String(err))));
+    }
   });
 
 /**
@@ -196,7 +203,15 @@ const connect = (config, timeoutMs) =>
       }
       reject(connectionErrorOf(err, /** @type {ReturnType<typeof createHostKeyGate>} */ (gate)));
     });
-    client.connect(sshConfig);
+    // 同 withTempConnection：ssh2 解析私钥失败会同步抛异常，不接住的话 promise 永不落定
+    try {
+      client.connect(sshConfig);
+    } catch (err) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(err instanceof Error ? err : new Error(String(err)));
+    }
   });
 
 /**

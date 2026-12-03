@@ -7,6 +7,7 @@
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { setHostKeyStoreProvider } from '../../../public/host/ssh/connection.js';
 import { createKnownHostsStore } from '../../../public/host/ssh/known-hosts.js';
@@ -61,7 +62,18 @@ const fakeSsh = vi.hoisted(() => {
 /** 最近一次新建的伪 Client */
 const lastClient = () => fakeSsh.clients[fakeSsh.clients.length - 1];
 
-import { makeHangingStream, makeStream, SOME_READABLE_FILE } from './ssh-test-helpers';
+import { makeHangingStream, makeStream } from './ssh-test-helpers';
+
+/** 本测试文件的 file URL。先存进变量再用：直接写 new URL('…', import.meta.url) 会被 Vite 当成静态资源引用而改写 */
+const TEST_FILE_URL = import.meta.url;
+
+/** 加密私钥夹具的路径：用来验「带口令保护但没填口令」这类情况 */
+const ENCRYPTED_KEY_PATH = fileURLToPath(
+  new URL('../../fixtures/ssh-keys/encrypted_ed25519', TEST_FILE_URL),
+);
+
+/** 没有口令保护的私钥夹具的路径 */
+const PLAIN_KEY_PATH = fileURLToPath(new URL('../../fixtures/ssh-keys/plain_rsa', TEST_FILE_URL));
 
 // 每次连接都要核对主机指纹，指纹文件默认在真实的插件数据目录下：这里指到一个临时目录，测试不碰真实数据
 setHostKeyStoreProvider(() => createKnownHostsStore(mkdtempSync(join(tmpdir(), 'hr-known-hosts-'))));
@@ -87,7 +99,8 @@ describe('buildSshConfig（经 connect 传入的配置观察）', () => {
     const config: ServerConfig = makeServer({
       authType: 'privateKey',
       password: 'unused',
-      privateKeyPath: SOME_READABLE_FILE,
+      // 用真的私钥夹具：buildSshConfig 会先确认私钥能解开，解不开就不发起连接
+      privateKeyPath: PLAIN_KEY_PATH,
       passphrase: 'passphrase-1',
     });
     void testConnection(config, DEFAULT_CONNECT_TIMEOUT_MS);
@@ -97,7 +110,7 @@ describe('buildSshConfig（经 connect 传入的配置观察）', () => {
       username: config.username,
       keepaliveInterval: 60000,
       readyTimeout: 20000,
-      privateKey: readFileSync(SOME_READABLE_FILE),
+      privateKey: readFileSync(PLAIN_KEY_PATH),
       passphrase: 'passphrase-1',
       hostHash: 'sha256',
       hostVerifier: expect.any(Function),
@@ -109,6 +122,31 @@ describe('buildSshConfig（经 connect 传入的配置观察）', () => {
     const config = makeServer({ authType: 'privateKey', privateKeyPath: '/nonexistent/id_rsa' });
     await expect(testConnection(config, DEFAULT_CONNECT_TIMEOUT_MS)).rejects.toThrow('私钥读取失败（/nonexistent/id_rsa）');
     expect(fakeSsh.clients).toHaveLength(before);
+  });
+
+  it('私钥带口令保护但没填口令：用中文说明，且不发起连接', async () => {
+    const before = fakeSsh.clients.length;
+    const config = makeServer({
+      authType: 'privateKey',
+      privateKeyPath: ENCRYPTED_KEY_PATH,
+      passphrase: '',
+    });
+    // 原来的报错是 ssh2 的英文原话："Cannot parse privateKey: Encrypted private OpenSSH key
+    // detected, but no passphrase given" —— 用户既不知道说的是哪个私钥，也不知道该填哪里
+    await expect(testConnection(config, DEFAULT_CONNECT_TIMEOUT_MS)).rejects.toThrow('私钥口令');
+    await expect(testConnection(config, DEFAULT_CONNECT_TIMEOUT_MS)).rejects.not.toThrow(
+      'Cannot parse privateKey',
+    );
+    expect(fakeSsh.clients).toHaveLength(before);
+  });
+
+  it('私钥口令填错：提示口令不对，而不是英文原文', async () => {
+    const config = makeServer({
+      authType: 'privateKey',
+      privateKeyPath: ENCRYPTED_KEY_PATH,
+      passphrase: 'wrong-passphrase',
+    });
+    await expect(testConnection(config, DEFAULT_CONNECT_TIMEOUT_MS)).rejects.toThrow('口令不对');
   });
 });
 

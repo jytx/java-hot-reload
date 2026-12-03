@@ -106,6 +106,14 @@ describe('表单结构', () => {
     expect(wrapper.find('[data-field="password"]').exists()).toBe(false);
     wrapper.unmount();
   });
+
+  it('私钥模式下说明什么时候要填口令：带口令保护的私钥不填口令连不上', async () => {
+    const wrapper = mount(ServerForm, { props: { initial: makeServer({ id: 's1' }), title: '新增服务器' } });
+
+    await wrapper.findAll('input[type="radio"]')[1].trigger('change');
+    expect(wrapper.find('[data-role="passphrase-hint"]').text()).toContain('口令保护');
+    wrapper.unmount();
+  });
 });
 
 describe('保存', () => {
