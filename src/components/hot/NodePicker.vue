@@ -6,12 +6,17 @@
  * 下面每个匹配到的进程一行：勾选框 + PID + 属主 + 命令行 + 启动时间 + 执行状态。
  * 没匹配到目标进程时，把该机上的 java 进程列出来，方便用户回去改进程特征。
  *
+ * 节点行里的命令行是截断的（启动参数动辄上千字），点节点行可以打开详情弹窗，
+ * 把这个节点的原始信息完整摊开：属主、启动时间、telnet 端口、匹配特征、完整命令行。
+ *
  * 组件只展示与派发：勾选变化抛给 useHotRun，节点状态由上层按 hr:node 事件更新。
  */
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import type { ServerConfig } from '../../types/config';
+import type { ProbeProcess } from '../../types/probe';
 import type { HotNode, ServerProbe } from './hot-rules';
 import { formatNodeState, formatStartedAt, nodeStateToneOf, serverStateOf } from './hot-format';
+import NodeDetailDialog from './NodeDetailDialog.vue';
 
 /** 组件的属性 */
 export interface NodePickerProps {
@@ -27,6 +32,8 @@ export interface NodePickerProps {
   readonly probing: boolean;
   /** 是否锁定节点勾选（探测或执行期间） */
   readonly disabled: boolean;
+  /** 模块绑定里的进程特征：程序就是按它把节点挑出来的，详情里要显示 */
+  readonly processPattern: string;
 }
 
 const props = defineProps<NodePickerProps>();
@@ -36,6 +43,41 @@ const emit = defineEmits<{
   toggleNode: [serverId: string, pid: number];
   toggleServer: [serverId: string];
 }>();
+
+/** 正在查看详情的节点；null 表示没打开详情 */
+const detailNode = ref<HotNode | null>(null);
+
+/**
+ * 某台服务器上其它没被选中的 java 进程：进程特征写窄了时，靠它看出漏了谁
+ * @param serverId - 服务器 id
+ * @returns 进程列表
+ */
+const siblingProcessesOf = (serverId: string): ProbeProcess[] => {
+  const probe = props.probes.find((item) => item.serverId === serverId);
+  if (probe === undefined) return [];
+  const picked = new Set(nodesOf(serverId).map((node) => node.target.pid));
+  return probe.processes.filter((proc) => !picked.has(proc.pid));
+};
+
+/**
+ * 打开某个节点的详情
+ * @param node - 要查看的节点
+ */
+const openDetail = (node: HotNode): void => {
+  detailNode.value = node;
+};
+
+// 重新探测会换掉整份节点列表：正在看的那个节点已经不在了就把弹窗关掉，
+// 免得停留在上一轮的旧信息上
+watch(
+  () => props.nodes,
+  (nodes) => {
+    if (detailNode.value === null) return;
+    const target = detailNode.value.target;
+    const still = nodes.some((node) => node.target.pid === target.pid && node.target.serverId === target.serverId);
+    if (!still) detailNode.value = null;
+  },
+);
 
 /**
  * 某台服务器的配置
@@ -129,11 +171,13 @@ const emptyText = computed((): string => {
       <div
         v-for="node in nodesOf(probe.serverId)"
         :key="node.target.pid"
-        class="node"
+        class="node node-clickable"
         :data-pid="node.target.pid"
         :class="{ unchecked: !node.selected, running: node.status === 'running' }"
+        title="点击查看这个节点的完整信息"
+        @click="openDetail(node)"
       >
-        <label class="check">
+        <label class="check" @click.stop>
           <input
             type="checkbox"
             :checked="node.selected"
@@ -172,9 +216,30 @@ const emptyText = computed((): string => {
   <p v-if="nodeCount === 0 && props.probes.length > 0" class="faint">
     没有匹配到目标进程，请检查项目页的进程特征
   </p>
+
+  <!-- 节点详情：把命令行等原始信息完整摊开，便于判断程序找到的节点对不对 -->
+  <NodeDetailDialog
+    v-if="detailNode !== null"
+    :node="detailNode"
+    :process-pattern="props.processPattern"
+    :siblings="siblingProcessesOf(detailNode.target.serverId)"
+    @close="detailNode = null"
+  />
 </template>
 
 <style scoped>
+/* 节点行可点开详情：给出可点的暗示 */
+.node-clickable {
+  cursor: pointer;
+}
+.node-clickable:hover {
+  background: var(--bg);
+}
+.node-clickable .node-cmd {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
 /* 服务器行：名称列要放得下名称与「生产环境」标记；状态列占满剩余空间，环境信息靠右且可截断 */
 .srv {
   grid-template-columns: 190px minmax(0, 1fr) auto;

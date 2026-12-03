@@ -20,7 +20,10 @@ const server: ServerConfig = {
 const probe: ServerProbe = {
   serverId: 's1', status: 'ok', error: null,
   env: { javaVersion: '1.8.0_332', arthasVersions: ['3.7.3'], bootJarExists: true, bootJarMajorVersion: 3, hasUnzip: true, hasJar: true },
-  processes: [],
+  processes: [
+    { pid: 31012, user: 'app', command: 'java -Xms512m -jar /app/demo/demo-order.jar', startedAt: 'Sat Nov 28 09:12:10 2026' },
+    { pid: 22031, user: 'app', command: 'java -Xms512m -jar /app/base/demo-base.jar', startedAt: 'Sat Nov 28 09:10:00 2026' },
+  ],
 };
 
 const node: HotNode = {
@@ -57,7 +60,14 @@ describe('FilePicker', () => {
 });
 
 describe('NodePicker', () => {
-  const baseProps = { probes: [probe], nodes: [] as HotNode[], servers: [server], probing: false, disabled: false };
+  const baseProps = {
+    probes: [probe],
+    nodes: [] as HotNode[],
+    servers: [server],
+    probing: false,
+    disabled: false,
+    processPattern: 'java.*demo-order',
+  };
 
   it('已配置服务器但尚未选文件时显示「尚未选择文件」', () => {
     const wrapper = mount(NodePicker, { props: { ...baseProps, probes: [], hasFile: false } });
@@ -77,6 +87,54 @@ describe('NodePicker', () => {
   it('锁定时节点勾选框禁用', () => {
     const wrapper = mount(NodePicker, { props: { ...baseProps, nodes: [node], hasFile: true, disabled: true } });
     expect(wrapper.find('.node input').attributes('disabled')).toBeDefined();
+  });
+
+  it('点节点行打开详情：完整命令行、属主、启动时间与匹配特征都摊开', async () => {
+    const wrapper = mount(NodePicker, { props: { ...baseProps, nodes: [node], hasFile: true } });
+
+    expect(wrapper.find('.node-detail').exists()).toBe(false);
+    await wrapper.find('.node').trigger('click');
+
+    const dialog = wrapper.find('.node-detail');
+    expect(dialog.exists()).toBe(true);
+    // 完整命令行：节点行里是截断的，详情里给原文
+    expect(dialog.find('.node-detail-cmd').text()).toBe(node.target.command);
+    expect(dialog.text()).toContain('31012');
+    expect(dialog.text()).toContain('app');
+    expect(dialog.text()).toContain(String(node.target.telnetPort));
+    // 匹配用的进程特征也要能看到：用户靠它判断程序是按什么规则挑出这个节点的
+    expect(dialog.text()).toContain('java.*demo-order');
+  });
+
+  it('点节点行的复选框只切换勾选，不打开详情', async () => {
+    const wrapper = mount(NodePicker, { props: { ...baseProps, nodes: [node], hasFile: true } });
+
+    await wrapper.find('.node input').trigger('change');
+
+    expect(wrapper.emitted('toggleNode')).toHaveLength(1);
+    expect(wrapper.find('.node-detail').exists()).toBe(false);
+  });
+
+  it('详情弹窗可以关掉', async () => {
+    const wrapper = mount(NodePicker, { props: { ...baseProps, nodes: [node], hasFile: true } });
+
+    await wrapper.find('.node').trigger('click');
+    expect(wrapper.find('.node-detail').exists()).toBe(true);
+
+    await wrapper.find('[data-action="close-detail"]').trigger('click');
+    expect(wrapper.find('.node-detail').exists()).toBe(false);
+  });
+
+  it('详情里列出该机其它没被选中的 java 进程：进程特征写窄了时靠它看出漏了谁', async () => {
+    const wrapper = mount(NodePicker, { props: { ...baseProps, nodes: [node], hasFile: true } });
+
+    await wrapper.find('.node').trigger('click');
+
+    const siblings = wrapper.findAll('.node-detail-siblings li');
+    expect(siblings).toHaveLength(1);
+    // 没被选中的那个进程（22031）在列表里；已选中的 31012 不该重复出现
+    expect(siblings[0].text()).toContain('22031');
+    expect(siblings[0].text()).toContain('demo-base.jar');
   });
 });
 

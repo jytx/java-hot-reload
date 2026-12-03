@@ -176,6 +176,7 @@ onMounted(() => {
           :servers="config.servers.value"
           :probing="hot.phase.value === 'probing'"
           :disabled="hot.locked.value"
+          :process-pattern="hot.module.value?.processPattern ?? ''"
           @toggle-node="hot.toggleNode"
           @toggle-server="hot.toggleServer"
         />
