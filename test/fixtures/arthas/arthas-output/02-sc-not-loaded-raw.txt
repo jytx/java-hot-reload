@@ -1,0 +1,23 @@
+[INFO] ARTHAS_LIB_DIR: /tmp/arthas-lab/lib
+[INFO] JAVA_HOME: /Library/Java/JavaVirtualMachines/zulu-8.jdk/Contents/Home/jre
+[INFO] arthas-boot version: 3.7.3
+[INFO] Process 93015 already using port 36589
+[INFO] arthas home: /private/tmp/arthas-lab/pkg
+[INFO] The target process already listen port 36589, skip attach.
+[INFO] arthas-client connect 127.0.0.1 36589
+[1;31m  ,---.  [1;33m,------. [1;36m,--------.[1;35m,--.  ,--.[1;32m  ,---.  [1;34m ,---.  [0m                         
+[1;31m /  O  \ [1;33m|  .--. '[1;36m'--.  .--'[1;35m|  '--'  |[1;32m /  O  \ [1;34m'   .-' [0m                         
+[1;31m|  .-.  |[1;33m|  '--'.'[1;36m   |  |   [1;35m|  .--.  |[1;32m|  .-.  |[1;34m`.  `-. [0m                         
+[1;31m|  | |  |[1;33m|  |\  \ [1;36m   |  |   [1;35m|  |  |  |[1;32m|  | |  |[1;34m.-'    |[0m                         
+[1;31m`--' `--'[1;33m`--' '--'[1;36m   `--'   [1;35m`--'  `--'[1;32m`--' `--'[1;34m`-----' [0m                         
+
+wiki       https://arthas.aliyun.com/3.x/doc                                    
+tutorials  https://arthas.aliyun.com/3.x/doc/arthas-tutorials.html              
+version    3.7.3                                                                
+main_class demo.MathGame                                                        
+pid        93015                                                                
+time       2026-12-02 11:45:11                                                  
+
+[arthas@93015]$ sc -d demo.NotLoadedClass | plaintext
+Affect(row-cnt:0) cost in 2 ms.
+[arthas@93015]$ 

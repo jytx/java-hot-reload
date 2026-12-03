@@ -1,0 +1,8 @@
+[INFO] ARTHAS_LIB_DIR: /tmp/arthas-lab/lib
+[INFO] JAVA_HOME: /Library/Java/JavaVirtualMachines/zulu-8.jdk/Contents/Home/jre
+[INFO] arthas-boot version: 3.7.3
+[INFO] Process 93015 already using port 36589
+[ERROR] The telnet port 36589 is used by process 93015 instead of target process 94026, you will connect to an unexpected process.
+[ERROR] 1. Try to restart arthas-boot, select process 93015, shutdown it first with running the 'stop' command.
+[ERROR] 2. Or try to stop the existing arthas instance: java -jar arthas-client.jar 127.0.0.1 36589 -c "stop"
+[ERROR] 3. Or try to use different telnet port, for example: java -jar arthas-boot3.jar --telnet-port 9998 --http-port -1

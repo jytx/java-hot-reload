@@ -1,0 +1,117 @@
+/**
+ * @file 持久化配置的强类型定义：服务器 / 模块绑定 / 项目 / 台账
+ * 存到 window.utools.dbStorage，由渲染层负责读写（见 src/core/storage.ts）。
+ * 类型声明部分是接口契约（实施约定 §3），并行开发期间冻结；需要时只做追加式的小改动。
+ */
+import type { NodeResult } from './run';
+
+export type AuthType = 'password' | 'privateKey';
+export type ServerEnv = 'test' | 'prod';
+
+export interface ServerConfig {
+  id: string;
+  name: string;
+  host: string;
+  port: number;                 // SSH 端口
+  username: string;
+  authType: AuthType;
+  password: string;
+  privateKeyPath: string;
+  passphrase: string;
+  env: ServerEnv;
+  javaPath: string;             // 远端启动 arthas-boot 的 java
+  bootJarPath: string;          // arthas-boot.jar 绝对路径
+  arthasVersion: string;        // '' 表示自动取 ~/.arthas/lib 下最高版本
+  /**
+   * class 上传目录（服务器上的绝对路径）。
+   * 约定 §3.1 规定远端目录为 <remoteWorkDir>/<类简名>-<yyyyMMddHHmmss>/，
+   * 但那个名字只带秒级时间戳、可被猜到：同机的低权用户只要抢先建好同名目录，
+   * 就能在 root 写入 class 之后替换文件，再被 retransform 加载进目标 JVM。
+   * 所以链路组实现上传时必须做到：目录名带随机后缀、独占创建（mkdir 不带 -p，已存在即报错）、
+   * 并校验目录属主是登录用户。三条缺一不可。
+   */
+  remoteWorkDir: string;
+}
+
+export interface ModuleBinding {
+  id: string;
+  moduleDir: string;            // src/main/java 的上一级目录，相对工程根目录，如 demo-order
+  processPattern: string;       // 对完整命令行匹配的正则，如 java.*demo-order
+  serverIds: string[];
+}
+
+export interface ProjectConfig {
+  id: string;
+  name: string;
+  rootPath: string;
+  mvnPath: string;
+  javaHome: string;
+  mvnArgs: string[];
+  modules: ModuleBinding[];
+}
+
+export interface LedgerRecord {
+  id: string;
+  at: number;                   // 毫秒时间戳
+  projectId: string;
+  projectName: string;
+  moduleDir: string;
+  className: string;            // 类全名
+  classFiles: string[];         // 本次替换的 class 文件名
+  nodes: NodeResult[];
+  durationMs: number;
+  released: boolean;
+}
+
+// ===== 以上为契约声明；以下为骨架追加的工厂函数，给「新增」表单与落库解析提供同一份显式默认值 =====
+
+/** 生成配置 id：宿主自定义协议下页面可能不是安全上下文，crypto.randomUUID 不可用时回退到时间戳 + 随机数 */
+export const generateId = (): string => {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return `hr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+};
+
+/** 新增模块绑定的默认 mvn 参数（方案 §4） */
+export const DEFAULT_MVN_ARGS: readonly string[] = ['-o', '-Dcheckstyle.skip=true', '-q'];
+
+/** 不含 id 的服务器配置 */
+export type ServerDefaults = Omit<ServerConfig, 'id'>;
+
+/** 新增服务器的默认值。字段全是基元，可以安全地共享；含数组的默认值见下面各工厂函数 */
+export const SERVER_DEFAULTS: ServerDefaults = {
+  name: '',
+  host: '',
+  port: 22,
+  username: 'root',
+  authType: 'password',
+  password: '',
+  privateKeyPath: '~/.ssh/id_rsa',
+  passphrase: '',
+  env: 'test',
+  javaPath: 'java',
+  bootJarPath: '/app/arthas/arthas-boot.jar',
+  arthasVersion: '',
+  remoteWorkDir: '/tmp/hotdeploy',
+};
+
+/** 新增服务器的空表单（显式列出全部默认值，禁止散落的隐式默认） */
+export const createEmptyServer = (): ServerConfig => ({ ...SERVER_DEFAULTS, id: generateId() });
+
+/** 新增模块绑定的空行 */
+export const createEmptyModule = (): ModuleBinding => ({
+  id: generateId(),
+  moduleDir: '',
+  processPattern: '',
+  serverIds: [],
+});
+
+/** 新增项目的空表单。数组字段每次都新建，避免多个表单共享同一个数组 */
+export const createEmptyProject = (): ProjectConfig => ({
+  id: generateId(),
+  name: '',
+  rootPath: '',
+  mvnPath: 'mvn',
+  javaHome: '',
+  mvnArgs: [...DEFAULT_MVN_ARGS],
+  modules: [],
+});

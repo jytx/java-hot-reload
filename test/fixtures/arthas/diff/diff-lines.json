@@ -1,0 +1,57 @@
+[
+  {
+    "value": "/*\n * Decompiled with CFR.\n */\npackage demo;\n\nimport java.util.ArrayList;\nimport java.util.List;\nimport java.util.Random;\nimport java.util.concurrent.TimeUnit;\n\npublic class MathGame {\n    private static Random random = new Random();\n    private int illegalArgumentCount = 0;\n\n",
+    "added": false,
+    "removed": false
+  },
+  {
+    "value": "    public List<Integer> primeFactors(int number) {\n        if (number < 2) {\n            ++this.illegalArgumentCount;\n            throw new IllegalArgumentException(\"number is: \" + number + \", need >= 2\");\n        }\n        ArrayList<Integer> result = new ArrayList<Integer>();\n        int i = 2;\n        while (i <= number) {\n            if (number % i == 0) {\n                result.add(i);\n                number /= i;\n                i = 2;\n                continue;\n            }\n            ++i;\n        }\n        return result;\n    }\n\n",
+    "added": false,
+    "removed": true
+  },
+  {
+    "value": "    public static void main(String[] args) throws InterruptedException {\n        MathGame game = new MathGame();\n        while (true) {\n            game.run();\n",
+    "added": false,
+    "removed": false
+  },
+  {
+    "value": "            TimeUnit.SECONDS.sleep(1L);\n",
+    "added": false,
+    "removed": true
+  },
+  {
+    "value": "            TimeUnit.SECONDS.sleep(2L);\n",
+    "added": true,
+    "removed": false
+  },
+  {
+    "value": "        }\n    }\n\n    public void run() throws InterruptedException {\n        try {\n            int number = random.nextInt() / 10000;\n",
+    "added": false,
+    "removed": false
+  },
+  {
+    "value": "            System.out.println(\"hotfix: picking number \" + number);\n",
+    "added": true,
+    "removed": false
+  },
+  {
+    "value": "            List<Integer> primeFactors = this.primeFactors(number);\n            MathGame.print(number, primeFactors);\n        }\n        catch (Exception e) {\n            System.out.println(String.format(\"illegalArgumentCount:%3d, \", this.illegalArgumentCount) + e.getMessage());\n        }\n    }\n\n    public static void print(int number, List<Integer> primeFactors) {\n        StringBuffer sb = new StringBuffer(number + \"=\");\n        for (int factor : primeFactors) {\n            sb.append(factor).append('*');\n        }\n        if (sb.charAt(sb.length() - 1) == '*') {\n            sb.deleteCharAt(sb.length() - 1);\n        }\n        System.out.println(sb);\n    }\n",
+    "added": false,
+    "removed": false
+  },
+  {
+    "value": "}\n",
+    "added": false,
+    "removed": true
+  },
+  {
+    "value": "\n",
+    "added": false,
+    "removed": false
+  },
+  {
+    "value": "    public List<Integer> primeFactors(int number) {\n        if (number < 2) {\n            ++this.illegalArgumentCount;\n            throw new IllegalArgumentException(\"number is: \" + number + \", need >= 2\");\n        }\n        ArrayList<Integer> result = new ArrayList<Integer>();\n        int i = 2;\n        while (i <= number) {\n            if (number % i == 0) {\n                result.add(i);\n                number /= i;\n                i = 2;\n                continue;\n            }\n            ++i;\n        }\n        return result;\n    }\n}\n",
+    "added": true,
+    "removed": false
+  }
+]

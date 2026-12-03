@@ -1,0 +1,19 @@
+31012 app Sat Nov 28 09:12:10 2026 java -Xms512m -Xmx2g -jar /app/demo/demo-order.jar
+31055 app Sat Nov 28 09:12:41 2026 java -Dfile.encoding=UTF-8 -jar /app/demo-2/demo-order.jar --spring.profiles.active=test
+22031 base Sun Nov  7 03:04:55 2026 java -jar /app/base/demo-base.jar
+22104 base Sun Nov  7 03:05:22 2026 java -jar /app/base/demo-base.jar --spring.profiles.active=prod
+31200 root Sat Nov 28 10:20:33 2026 java -jar /app/arthas/arthas-boot.jar --select 31012 --telnet-port 51012 -c retransform -c 18b4aac2 /tmp/hotdeploy/SaleOrderService-202611281020/SaleOrderService.class
+ 7001 app Fri Nov 27 21:00:12 2026 java -Xms512m -Xmx2g -jar /app/demo/demo-order.jar
+  123 app Sat Nov 28 07:00:01 2026 java -jar /app/demo/job/scheduler.jar
+@@HR:JAVA
+Picked up JAVA_TOOL_OPTIONS: -Dfile.encoding=UTF-8
+openjdk version "1.8.0_332"
+@@HR:LIB
+3.7.3
+@@HR:BOOT
+yes
+@@HR:UNZIP
+yes
+@@HR:JAR
+yes
+@@HR:END

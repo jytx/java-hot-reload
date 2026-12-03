@@ -1,0 +1,13 @@
+# 日志
+logs
+*.log
+
+# 依赖与产物
+node_modules
+dist
+
+# 编辑器与系统文件
+.idea
+.vscode
+.codegraph
+.DS_Store

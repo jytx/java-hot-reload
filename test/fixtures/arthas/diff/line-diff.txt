@@ -1,0 +1,48 @@
+15,33d14
+<     public List<Integer> primeFactors(int number) {
+<         if (number < 2) {
+<             ++this.illegalArgumentCount;
+<             throw new IllegalArgumentException("number is: " + number + ", need >= 2");
+<         }
+<         ArrayList<Integer> result = new ArrayList<Integer>();
+<         int i = 2;
+<         while (i <= number) {
+<             if (number % i == 0) {
+<                 result.add(i);
+<                 number /= i;
+<                 i = 2;
+<                 continue;
+<             }
+<             ++i;
+<         }
+<         return result;
+<     }
+< 
+38c19
+<             TimeUnit.SECONDS.sleep(1L);
+---
+>             TimeUnit.SECONDS.sleep(2L);
+44a26
+>             System.out.println("hotfix: picking number " + number);
+63d44
+< }
+64a46,64
+>     public List<Integer> primeFactors(int number) {
+>         if (number < 2) {
+>             ++this.illegalArgumentCount;
+>             throw new IllegalArgumentException("number is: " + number + ", need >= 2");
+>         }
+>         ArrayList<Integer> result = new ArrayList<Integer>();
+>         int i = 2;
+>         while (i <= number) {
+>             if (number % i == 0) {
+>                 result.add(i);
+>                 number /= i;
+>                 i = 2;
+>                 continue;
+>             }
+>             ++i;
+>         }
+>         return result;
+>     }
+> }

@@ -1,0 +1,15 @@
+[INFO] ARTHAS_LIB_DIR: /tmp/arthas-lab/lib
+[INFO] JAVA_HOME: /Library/Java/JavaVirtualMachines/zulu-8.jdk/Contents/Home/jre
+[INFO] arthas-boot version: 3.7.3
+[INFO] Found existing java process, please choose one and input the serial number of the process, eg : 1. Then hit ENTER.
+* [1]: 82353 org.jetbrains.jps.cmdline.Launcher
+  [2]: 72145 com.intellij.idea.Main
+  [3]: 79844 com.intellij.idea.Main
+  [4]: 93015 math-game.jar
+  [5]: 46682 com.intellij.idea.Main
+  [6]: 94026 math-game.jar
+  [7]: 81726 com.intellij.database.remote.RemoteJdbcServer
+Exception in thread "main" java.util.NoSuchElementException: No line found
+	at java.util.Scanner.nextLine(Scanner.java:1540)
+	at com.taobao.arthas.boot.ProcessUtils.select(ProcessUtils.java:100)
+	at com.taobao.arthas.boot.Bootstrap.main(Bootstrap.java:397)

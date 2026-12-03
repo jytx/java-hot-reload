@@ -1,0 +1,20 @@
+{
+  "name": "java-hot-reload",
+  "title": "Java 热更新",
+  "description": "本地编译并把 class 热更新到多台服务器的多个 Java 进程（基于 Arthas retransform）；支持生产环境差异确认、Arthas 下载与推送安装、热更新台账",
+  "version": "0.1.0",
+  "platform": ["win32", "darwin", "linux"],
+  "main": "index.html",
+  "logo": "logo.png",
+  "preload": "preload.js",
+  "development": {
+    "main": "http://127.0.0.1:3103"
+  },
+  "features": [
+    {
+      "code": "java-hot-reload",
+      "explain": "把本地编译的 class 热更新到远程 Java 进程",
+      "cmds": ["hot", "热更新", "热更", "arthas"]
+    }
+  ]
+}

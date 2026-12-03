@@ -1,0 +1,215 @@
+/**
+ * @file dbStorage 落库值的解析与读写测试（运行时边界防御）
+ */
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  STORAGE_KEYS,
+  parseServers,
+  parseProjects,
+  parseLedger,
+  parseLastFile,
+  loadServers,
+  loadProjects,
+  loadLedger,
+  loadLastFile,
+  saveServers,
+  saveProjects,
+  saveLedger,
+  saveLastFile,
+} from '../../src/core/storage';
+import { DEFAULT_MVN_ARGS } from '../../src/types/config';
+import { makeLedgerRecord, makeModule, makeNodeResult, makeProject, makeServer, makeTargetProcess, installDbStorageMock } from '../helpers';
+
+describe('parseServers', () => {
+  it('非数组输入返回空数组', () => {
+    expect(parseServers(null)).toEqual([]);
+    expect(parseServers(undefined)).toEqual([]);
+    expect(parseServers('not-array')).toEqual([]);
+    expect(parseServers({})).toEqual([]);
+  });
+
+  it('缺 id 或 id 非字符串的条目被丢弃', () => {
+    const server = makeServer({});
+    expect(parseServers([{ ...server, id: '' }, { ...server, id: 123 }, server])).toEqual([server]);
+  });
+
+  it('字段类型不符或越界时回退默认值', () => {
+    const parsed = parseServers([{ ...makeServer({}), port: '22', authType: 'token', env: 1, remoteWorkDir: 42 }]);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0].port).toBe(22);
+    expect(parsed[0].authType).toBe('password');
+    expect(parsed[0].env).toBe('test');
+    expect(parsed[0].remoteWorkDir).toBe('/tmp/hotdeploy');
+    expect(parseServers([{ ...makeServer({}), port: 99999 }])[0].port).toBe(22);
+    expect(parseServers([{ ...makeServer({}), port: 0 }])[0].port).toBe(22);
+    expect(parseServers([{ ...makeServer({}), port: 22.5 }])[0].port).toBe(22);
+  });
+
+  it('null / 非对象条目被跳过', () => {
+    const server = makeServer({});
+    expect(parseServers([null, 42, 'x', server])).toEqual([server]);
+  });
+
+  it('完整合法数据原样往返', () => {
+    const servers = [
+      makeServer({}),
+      makeServer({ id: 'another', name: 'B', authType: 'privateKey', password: '', env: 'prod', arthasVersion: '3.7.3' }),
+    ];
+    expect(parseServers(JSON.parse(JSON.stringify(servers)))).toEqual(servers);
+  });
+});
+
+describe('parseProjects', () => {
+  it('非数组输入返回空数组；缺 id 的条目被丢弃', () => {
+    expect(parseProjects('x')).toEqual([]);
+    const project = makeProject({});
+    expect(parseProjects([{ ...project, id: '' }, project])).toEqual([project]);
+  });
+
+  it('模块绑定：缺 id 丢弃、字段类型不符回退、缺失 / 非法回空数组', () => {
+    // 脏数据写在普通对象字面量里，直接交给接受 unknown 的 parseProjects，不需要任何类型转换
+    const noId = parseProjects([{ ...makeProject({}), modules: [{ moduleDir: 'no-id' }, null, 'x'] }]);
+    expect(noId[0].modules).toEqual([]);
+    const dirtyFields = parseProjects([
+      { ...makeProject({}), modules: [{ id: 'm1', moduleDir: 42, processPattern: 'java.*x', serverIds: ['s1', 7, null] }] },
+    ]);
+    expect(dirtyFields[0].modules).toEqual([{ id: 'm1', moduleDir: '', processPattern: 'java.*x', serverIds: ['s1'] }]);
+    expect(parseProjects([{ ...makeProject({}), modules: 'oops' }])[0].modules).toEqual([]);
+  });
+
+  it('mvnArgs：空数组保留；缺失或不是数组回默认参数；非字符串元素丢弃', () => {
+    const mvnArgsOf = (raw: unknown): string[] => parseProjects([{ ...makeProject({}), mvnArgs: raw }])[0].mvnArgs;
+    expect(mvnArgsOf([])).toEqual([]);
+    expect(mvnArgsOf(undefined)).toEqual([...DEFAULT_MVN_ARGS]);
+    expect(mvnArgsOf('oops')).toEqual([...DEFAULT_MVN_ARGS]);
+    expect(mvnArgsOf(['-o', 3, null, '-q'])).toEqual(['-o', '-q']);
+  });
+
+  it('完整合法数据原样往返', () => {
+    const projects = [makeProject({}), makeProject({ id: 'p2', name: 'B', mvnArgs: ['-q'], modules: [makeModule({})] })];
+    expect(parseProjects(JSON.parse(JSON.stringify(projects)))).toEqual(projects);
+  });
+});
+
+describe('parseLedger', () => {
+  it('非数组输入返回空数组；缺 id 的记录被丢弃', () => {
+    expect(parseLedger(null)).toEqual([]);
+    const record = makeLedgerRecord({});
+    expect(parseLedger([{ ...record, id: '' }, record])).toEqual([record]);
+  });
+
+  it('节点结构不合法的被丢弃，所在记录保留', () => {
+    const parsed = parseLedger([
+      {
+        ...makeLedgerRecord({}),
+        nodes: [
+          makeNodeResult({ status: 'failed' }),
+          { status: 'ok' },
+          null,
+          { ...makeNodeResult({}), process: { ...makeTargetProcess({}), pid: 0 } },
+          { ...makeNodeResult({}), process: { ...makeTargetProcess({}), serverId: '' } },
+        ],
+      },
+    ]);
+    expect(parsed).toEqual([makeLedgerRecord({ nodes: [makeNodeResult({ status: 'failed' })] })]);
+  });
+
+  it('状态认不出来按失败处理；classLoaderHash 非字符串归一为 null；数字字段非法回 0', () => {
+    // 脏字段写在普通对象字面量里（不经过 Partial<LedgerRecord> 的类型约束），再交给接受 unknown 的 parseLedger
+    const dirty = {
+      ...makeLedgerRecord({}),
+      at: 'x',
+      durationMs: -1,
+      released: 'yes',
+      classFiles: ['A.class', 7, null],
+      nodes: [{ ...makeNodeResult({}), status: 'exploded', classLoaderHash: 99 }],
+    };
+    const parsed = parseLedger([dirty]);
+    expect(parsed[0].at).toBe(0);
+    expect(parsed[0].durationMs).toBe(0);
+    expect(parsed[0].released).toBe(false);
+    expect(parsed[0].classFiles).toEqual(['A.class']);
+    expect(parsed[0].nodes[0].status).toBe('failed');
+    expect(parsed[0].nodes[0].classLoaderHash).toBeNull();
+  });
+
+  it('完整记录原样往返（含失败的节点与 null 的 hash）', () => {
+    const ledger = [
+      makeLedgerRecord({}),
+      makeLedgerRecord({
+        id: 'ledger-2',
+        released: true,
+        nodes: [
+          makeNodeResult({}),
+          makeNodeResult({ status: 'failed', classLoaderHash: null, message: 'retransform error!' }),
+          makeNodeResult({ status: 'skipped', classLoaderHash: null, message: '' }),
+        ],
+      }),
+    ];
+    expect(parseLedger(JSON.parse(JSON.stringify(ledger)))).toEqual(ledger);
+  });
+});
+
+describe('parseLastFile', () => {
+  it('字符串原样返回，其它类型视为没有', () => {
+    expect(parseLastFile('/a/B.java')).toBe('/a/B.java');
+    expect(parseLastFile(42)).toBe('');
+    expect(parseLastFile(null)).toBe('');
+  });
+});
+
+describe('load* / save*（内存版 dbStorage）', () => {
+  let storage: Map<string, unknown>;
+
+  beforeEach(() => {
+    storage = installDbStorageMock().storage;
+  });
+
+  it('loadServers 兼容 JSON 字符串形态（saveServers 显式序列化）', () => {
+    const servers = [makeServer({})];
+    storage.set(STORAGE_KEYS.servers, JSON.stringify(servers));
+    expect(loadServers()).toEqual(servers);
+  });
+
+  it('loadServers 兼容已反序列化的数组形态（宿主自动序列化）', () => {
+    const servers = [makeServer({})];
+    storage.set(STORAGE_KEYS.servers, servers);
+    expect(loadServers()).toEqual(servers);
+  });
+
+  it('JSON 字符串损坏或没有数据时返回空', () => {
+    storage.set(STORAGE_KEYS.servers, '{not json');
+    expect(loadServers()).toEqual([]);
+    expect(loadProjects()).toEqual([]);
+    expect(loadLedger()).toEqual([]);
+    expect(loadLastFile()).toBe('');
+  });
+
+  it('四个 key 都以 JSON 字符串落库，读回与写入一致', () => {
+    const servers = [makeServer({})];
+    const projects = [makeProject({})];
+    const ledger = [makeLedgerRecord({})];
+
+    saveServers(servers);
+    saveProjects(projects);
+    saveLedger(ledger);
+    saveLastFile('/a/B.java');
+
+    expect(storage.get(STORAGE_KEYS.servers)).toBe(JSON.stringify(servers));
+    expect(storage.get(STORAGE_KEYS.projects)).toBe(JSON.stringify(projects));
+    expect(storage.get(STORAGE_KEYS.ledger)).toBe(JSON.stringify(ledger));
+    expect(storage.get(STORAGE_KEYS.last)).toBe(JSON.stringify('/a/B.java'));
+    expect(loadServers()).toEqual(servers);
+    expect(loadProjects()).toEqual(projects);
+    expect(loadLedger()).toEqual(ledger);
+    expect(loadLastFile()).toBe('/a/B.java');
+
+    saveLastFile('');
+    expect(loadLastFile()).toBe('');
+  });
+
+  it('loadLastFile 兼容裸路径形态（不是合法 JSON 时把原文当作路径）', () => {
+    storage.set(STORAGE_KEYS.last, '/a/B.java');
+    expect(loadLastFile()).toBe('/a/B.java');
+  });
+});

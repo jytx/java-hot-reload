@@ -1,0 +1,6 @@
+{
+  "name": "java-hot-reload-host",
+  "private": true,
+  "version": "0.1.0",
+  "comment": "本文件随构建进入 dist/ 根：不声明 type 字段即 CommonJS，保证 preload.js 与 host/ 模块在任意宿主目录下都按 CJS 解析（避免受外层项目 package.json 的 type: module 影响）"
+}
