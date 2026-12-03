@@ -40,6 +40,10 @@ export default [
   { kind: 'waitFor', selector: 'form[data-role="server-form"]', state: 'visible' },
   { kind: 'assert', selector: '.form-title', text: '编辑：192.168.1.101' },
   { kind: 'type', selector: '[data-field="name"]', text: 'DemoProject 测试机' },
+  // 「开始时发送文本」：留空时不切换，填了 su 就说明切到哪个用户
+  { kind: 'assert', selector: '[data-role="start-text-hint"]', text: '留空' },
+  { kind: 'type', selector: '[data-field="startText"]', text: 'su - appuser' },
+  { kind: 'assert', selector: '[data-role="start-text-hint"]', text: 'appuser' },
   { kind: 'click', selector: '[data-action="test"]' },
   { kind: 'waitFor', selector: '[data-role="test-result"]', state: 'visible' },
   { kind: 'assert', selector: '[data-role="test-result"]', text: '连接成功' },

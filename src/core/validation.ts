@@ -5,6 +5,7 @@
  * 只做「保存前必须成立」的检查，不去连接服务器、不读磁盘。
  */
 import type { ServerConfig, ProjectConfig, ModuleBinding } from '../types/config';
+import { validateStartText } from './server-identity';
 
 const isValidPort = (value: number): boolean => Number.isInteger(value) && value >= 1 && value <= 65535;
 
@@ -64,6 +65,8 @@ export const validateServer = (config: ServerConfig): string[] => {
   if (config.host.trim() === '') errors.push('主机地址不能为空');
   if (!isValidPort(config.port)) errors.push('SSH 端口须为 1-65535 的整数');
   if (config.username.trim() === '') errors.push('用户名不能为空');
+  const startTextError = validateStartText(config.startText);
+  if (startTextError !== '') errors.push(startTextError);
   if (config.authType === 'password' && config.password === '') errors.push('密码不能为空');
   if (config.authType === 'privateKey' && config.privateKeyPath.trim() === '') errors.push('私钥路径不能为空');
   if (config.javaPath.trim() === '') errors.push('启动 boot 的 java 不能为空');

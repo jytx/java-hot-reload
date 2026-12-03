@@ -17,6 +17,7 @@ const classFiles = require('./arthas/class-files.js');
 const attachGuard = require('./arthas/attach-guard.js');
 const remoteDeploy = require('./arthas/remote-deploy.js');
 const nodeRunner = require('./arthas/node-runner.js');
+const { effectiveUserOf } = require('./ssh/command-wrap.js');
 const { compile, compileTargetOf, COMPILE_TIMEOUT_MS, CANCELLED_MESSAGE } = require('./build/local-build.js');
 
 /**
@@ -145,7 +146,12 @@ const assertPreviewOwners = (req) => {
   for (const node of req.previewNodes) {
     const server = servers.get(node.serverId);
     if (server === undefined) throw new Error(`找不到服务器配置：${node.serverId}`);
-    const reason = attachGuard.attachOwnerError(server.username, node.user);
+    // attach 权限按「实际执行命令的用户」算：切换了身份的话不是 root，
+    // 只能 attach 目标用户自己启动的 JVM
+    const reason = attachGuard.attachOwnerError(
+      effectiveUserOf(server.username, server.startText),
+      node.user,
+    );
     if (reason !== null) throw new Error(`[${server.name}] PID ${node.pid} ${reason}`);
   }
 };

@@ -18,6 +18,7 @@ import type {
 import type { ProbeProcess, ServerEnvInfo } from '../../types/probe';
 import type { IdentifiedTarget } from '../../core/java-path';
 import { ownerBlockReason } from '../../core/process-match';
+import { effectiveUserOf } from '../../core/server-identity';
 import { javaMajorOfJdkHome, parseJavaMajorVersion } from '../../core/java-version';
 
 /** 热更新页的阶段 */
@@ -190,7 +191,7 @@ export const preflightReasonOf = (
     if (probe.env.arthasVersions.length === 0) {
       return `${server.name} 上没有安装 Arthas（登录用户 ~/.arthas/lib 下没有任何版本），请到「Arthas」页安装后再执行`;
     }
-    const reason = ownerBlockReason(server.username, {
+    const reason = ownerBlockReason(effectiveUserOf(server.username, server.startText), {
       pid: node.target.pid,
       user: node.target.user,
       command: node.target.command,

@@ -95,6 +95,45 @@ describe('prepare', () => {
     expect(fakeSsh.commands.some((command) => command.startsWith("stat -c '%U'"))).toBe(true);
   });
 
+  it('配置了「开始时发送文本」切换身份时：目录属主按目标用户校验，不是 SSH 登录用户', async () => {
+    const root = await makeProjectRoot(52);
+    // SSH 用 root 登录，但命令切到 appuser 身份执行，目录也是 appuser 建的
+    fakeSsh.respond = makeResponder({ ...DEFAULT_OPTIONS, dirOwner: 'appuser' });
+    await prepare(
+      makeRequest(root, {
+        servers: [makeServer({ username: 'root', startText: 'su - appuser' })],
+      }),
+    );
+    // 上传成功：属主要求是 appuser，假应答也说目录属主是 appuser
+    expect(fakeSsh.commands.some((command) => command.includes('stat -c'))).toBe(true);
+  });
+
+  it('配置了「开始时发送文本」切换身份时：非 root 也能 attach 目标用户的 JVM', async () => {
+    const root = await makeProjectRoot(52);
+    // SSH 是 root，但切到 appuser 身份执行 —— appuser 是 JVM 的属主，可以 attach
+    fakeSsh.respond = makeResponder({ ...DEFAULT_OPTIONS, dirOwner: 'appuser' });
+    await prepare(
+      makeRequest(root, {
+        servers: [makeServer({ username: 'root', startText: 'su - appuser' })],
+        previewNodes: [makeTarget({ serverId: 's1', user: 'appuser' })],
+      }),
+    );
+    expect(fakeSsh.commands.length).toBeGreaterThan(0);
+  });
+
+  it('切换身份后 attach 权限按目标用户判：目标 JVM 属主不是那个用户时拦下', async () => {
+    const root = await makeProjectRoot(52);
+    await expect(
+      prepare(
+        makeRequest(root, {
+          servers: [makeServer({ username: 'root', startText: 'su - appuser' })],
+          previewNodes: [makeTarget({ serverId: 's1', user: 'app' })],
+        }),
+      ),
+    ).rejects.toThrow('非 root 只能 attach 自己启动的 JVM');
+    expect(fakeBuild.calls).toHaveLength(0);
+  });
+
   it('生产预览节点的属主不匹配时，在上传与 attach 之前拦截', async () => {
     const root = await makeProjectRoot(52);
     await expect(

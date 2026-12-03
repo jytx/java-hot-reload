@@ -26,6 +26,8 @@ export interface ServerStub {
   host: string;
   port: number;
   username: string;
+  /** 开始时发送的文本：切换到另一个用户执行远端命令（如 su - appuser） */
+  startText: string;
   authType: 'password' | 'privateKey';
   password: string;
   privateKeyPath: string;
@@ -59,6 +61,7 @@ export const makeServer = (overrides: Partial<ServerStub>): ServerStub => ({
   host: '192.168.1.101',
   port: 22,
   username: 'root',
+  startText: '',
   authType: 'password',
   password: 'secret',
   privateKeyPath: '',
@@ -116,6 +119,11 @@ export interface ResponderOptions {
   jadFails: boolean;
   /** 上传根目录 `stat -c '%U %a %F'` 的回答；不给就是「登录用户自己的 755 目录」 */
   workDirStat?: string;
+  /**
+   * 新建的目录归谁所有：切换了执行身份时是目标用户（目录由那个用户建）。
+   * 不给就按登录用户 root 回答。
+   */
+  dirOwner?: string;
 }
 
 /**
@@ -130,19 +138,26 @@ export const makeResponder = (options: ResponderOptions) => {
    * @returns 应答
    */
   const respond = (command: string): CommandReply => {
-    if (command.startsWith('mkdir ')) {
+    if (command.includes('mkdir ')) {
       const failed = options.mkdirFailsOn.some((dir) => command.includes(dir));
       return { stdout: '', stderr: failed ? 'File exists' : '', code: failed ? 1 : 0 };
     }
     // 上传根目录的可信性检查（属主、权限、类型）与批次目录的属主检查是两条命令，分开应答
-    if (command.includes("stat -c '%U %a %F'")) {
+    // 匹配只看关键片段、不看引号：命令可能被包进 su 的 -c 参数（切换执行身份），
+    // 那时单引号被转义成 '\''，原样的字符串匹配不到
+    if (command.includes('%U %a %F')) {
       return { stdout: options.workDirStat ?? 'root 755 directory\n', stderr: '', code: 0 };
     }
-    if (command.startsWith('stat ')) return { stdout: 'root\n', stderr: '', code: 0 };
-    if (command.startsWith('cat > ')) return { stdout: '', stderr: '', code: 0 };
-    if (command.startsWith('wc -c')) {
-      const path = /wc -c < '(.*)'/.exec(command)?.[1] ?? '';
-      return { stdout: `${fakeSsh.files.get(path) ?? 0}\n`, stderr: '', code: 0 };
+    if (command.includes('stat -c') && command.includes('%U')) {
+      // 批次目录是刚 mkdir 出来的，属主是建它的那个用户（切换了执行身份就是目标用户）
+      return { stdout: `${options.dirOwner ?? 'root'}\n`, stderr: '', code: 0 };
+    }
+    if (command.includes('cat > ')) return { stdout: '', stderr: '', code: 0 };
+    if (command.includes('wc -c')) {
+      // 路径在命令里可能是 '...' 也可能是被转义过的 '\''...'\''（切换执行身份时）
+      const path = /wc -c < (?:'([^']*)'|\\'\\'([^']*)\\')/.exec(command);
+      const target = path?.[1] ?? path?.[2] ?? '';
+      return { stdout: `${fakeSsh.files.get(target) ?? 0}\n`, stderr: '', code: 0 };
     }
     if (command.includes('ls -1')) return { stdout: '3.7.3\n', stderr: '', code: 0 };
     if (command.includes('sc -d')) {

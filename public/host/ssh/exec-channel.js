@@ -17,6 +17,7 @@ const shellQuoteModule = require('./shell-quote.js');
 const execModule = require('./exec.js');
 const connectionModule = require('./connection.js');
 const uploadModule = require('./upload.js');
+const commandWrapModule = require('./command-wrap.js');
 
 /** 单引号转义：远端命令统一用 bash -c '<脚本>' hr <参数…>，脚本与每个参数各自转义 */
 const shellQuote = shellQuoteModule.shellQuote;
@@ -42,6 +43,12 @@ const disconnect = connectionModule.disconnect;
 /** 测试连接：仅验证凭据与可达性 */
 const testConnection = connectionModule.testConnection;
 
+/** 这台服务器上实际执行命令的用户：切换了身份就是目标用户，否则是 SSH 登录用户 */
+const effectiveUserOf = commandWrapModule.effectiveUserOf;
+
+/** 从「开始时发送文本」里解析出切换到的目标用户 */
+const switchUserOf = commandWrapModule.switchUserOf;
+
 /** 生成带随机后缀的远端目录名 */
 const remoteDirNameOf = uploadModule.remoteDirNameOf;
 
@@ -64,6 +71,8 @@ module.exports = {
   DEFAULT_EXEC_TIMEOUT_MS,
   DEFAULT_CONNECT_TIMEOUT_MS,
   shellQuote,
+  effectiveUserOf,
+  switchUserOf,
   remoteDirNameOf,
   execWithClient,
   withTempConnection,

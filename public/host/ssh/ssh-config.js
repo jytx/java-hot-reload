@@ -16,6 +16,7 @@ const path = require('path');
  * @property {string} host
  * @property {number} port
  * @property {string} username
+ * @property {string} [startText] 开始时发送的文本：切换到另一个用户执行远端命令（如 su - appuser）
  * @property {'password' | 'privateKey'} authType
  * @property {string} password
  * @property {string} privateKeyPath

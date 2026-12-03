@@ -33,17 +33,24 @@ const fakeSsh = vi.hoisted(() => {
     handlers: Record<string, Handler>;
     connect: ReturnType<typeof vi.fn>;
     end: ReturnType<typeof vi.fn>;
+    /** 收到的远端命令：验证「开始时发送文本」把命令包进了 su 的 -c 参数 */
+    commands: string[];
   }
   const clients: FakeClient[] = [];
   class ClientStub {
     handlers: Record<string, Handler> = {};
     connect = vi.fn();
     end = vi.fn();
+    commands: string[] = [];
     constructor() {
       clients.push(this);
     }
     on(event: string, handler: Handler): void {
       this.handlers[event] = handler;
+    }
+    // 记录收到的命令：包装后这个方法会被换成普通函数，所以用数组记录而不是 spy
+    exec(command: string, _callback?: unknown): void {
+      this.commands.push(command);
     }
   }
   const { createRequire } = process.getBuiltinModule('node:module') as typeof import('node:module');
@@ -174,6 +181,39 @@ describe('testConnection / withTempConnection', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('开始时发送文本（连接层给命令包上身份切换）', () => {
+  it('配置了 su 切换时，每条远端命令都被包进 su 的 -c 参数', async () => {
+    const run = vi.fn((client: { exec: (command: string, cb: (e: Error | null, s: unknown) => void) => void }) => {
+      client.exec('echo hi', () => {});
+      return Promise.resolve('done');
+    });
+    const pending = withTempConnection(
+      makeServer({ startText: 'su - appuser' }),
+      run,
+      DEFAULT_CONNECT_TIMEOUT_MS,
+    );
+    const client = lastClient();
+    client.handlers.ready();
+    await expect(pending).resolves.toBe('done');
+
+    // 命令被包成 su - appuser -c '<原命令>'
+    expect(client.commands).toEqual([`su - appuser -c ${shellQuote('echo hi')}`]);
+  });
+
+  it('没配置时不包装，命令原样发出', async () => {
+    const run = vi.fn((client: { exec: (command: string, cb: (e: Error | null, s: unknown) => void) => void }) => {
+      client.exec('echo hi', () => {});
+      return Promise.resolve('done');
+    });
+    const pending = withTempConnection(makeServer({}), run, DEFAULT_CONNECT_TIMEOUT_MS);
+    const client = lastClient();
+    client.handlers.ready();
+    await expect(pending).resolves.toBe('done');
+
+    expect(client.commands).toEqual(['echo hi']);
   });
 });
 

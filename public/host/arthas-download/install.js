@@ -19,6 +19,7 @@ const {
   execWithClient,
   upload,
   withTempConnection,
+  effectiveUserOf,
 } = require('../ssh/exec-channel.js');
 const { dirTrustErrorOf } = require('../ssh/dir-trust.js');
 const { packageFileName } = require('./download.js');
@@ -190,11 +191,13 @@ const installToServer = async (request) => {
         try {
           await execChecked(remote, client, buildMkdirUploadParentCommand(server.remoteWorkDir), timeoutMs);
           // 上传根目录必须可信：被别的用户抢先建好的话，zip 解压出来的 jar 会被人替换（规则见 dir-trust.js）
+          // 属主按「实际执行命令的用户」算：切换了身份的话目录由目标用户建
+          const owner = effectiveUserOf(server.username, server.startText);
           const stat = await execChecked(remote, client, buildStatDirCommand(server.remoteWorkDir), timeoutMs);
-          const trustError = dirTrustErrorOf(stat.stdout, server.username);
+          const trustError = dirTrustErrorOf(stat.stdout, owner);
           if (trustError !== null) throw new Error(`远端目录 ${server.remoteWorkDir} ${trustError}`);
           onProgress({ received: 0, total: request.size, done: false, error: null });
-          await remote.upload(client, request.packagePath, remoteZip, server.username, timeoutMs, (sent, total) => {
+          await remote.upload(client, request.packagePath, remoteZip, owner, timeoutMs, (sent, total) => {
             onProgress({ received: sent, total, done: false, error: null });
           });
           uploaded = true;

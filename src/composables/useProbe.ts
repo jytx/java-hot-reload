@@ -28,6 +28,8 @@ const IDENTITY_FIELDS: readonly (keyof ServerConfig)[] = [
   'host',
   'port',
   'username',
+  // 切换了执行身份的话，探测到的进程属主、Arthas 库（$HOME 下）都会变
+  'startText',
   'authType',
   'privateKeyPath',
   'javaPath',

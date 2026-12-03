@@ -76,7 +76,7 @@ describe('ownerBlockReason', () => {
 
   it('既不是 root 也不是属主时给出原因', () => {
     const reason = ownerBlockReason('dev', makeProbeProcess({ pid: 31012, user: 'app' }));
-    expect(reason).toBe('登录用户 dev 既不是 root，也不是进程 31012 的属主 app，无法 attach');
+    expect(reason).toBe('执行身份 dev 既不是 root，也不是进程 31012 的属主 app，无法 attach');
   });
 });
 

@@ -6,8 +6,8 @@
  */
 
 /**
- * 判断 SSH 登录用户是否有权 attach 目标进程。
- * @param {string} loginUser - SSH 登录用户名
+ * 判断实际执行命令的用户有没有权 attach 目标进程。
+ * @param {string} loginUser - 实际执行命令的用户（切换了身份就是目标用户，否则是 SSH 登录用户）
  * @param {string} processUser - 目标 JVM 的属主
  * @returns {string | null} 无权时返回说明；有权时返回 null
  */
@@ -15,7 +15,7 @@ const attachOwnerError = (loginUser, processUser) => {
   if (loginUser === 'root') return null;
   if (processUser === '') return '无法确认目标 JVM 的属主，拒绝 attach';
   if (loginUser !== processUser) {
-    return `SSH 登录用户 ${loginUser} 不是 root，也不是目标进程属主 ${processUser}，非 root 只能 attach 自己启动的 JVM`;
+    return `执行身份 ${loginUser} 不是 root，也不是目标进程属主 ${processUser}，非 root 只能 attach 自己启动的 JVM`;
   }
   return null;
 };

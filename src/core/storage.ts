@@ -84,6 +84,7 @@ const parseServer = (raw: unknown): ServerConfig | null => {
     host: asString(record.host, SERVER_DEFAULTS.host),
     port: asInt(record.port, 1, 65535, SERVER_DEFAULTS.port),
     username: asString(record.username, SERVER_DEFAULTS.username),
+    startText: asString(record.startText, SERVER_DEFAULTS.startText),
     authType: asEnum<AuthType>(record.authType, AUTH_TYPES, SERVER_DEFAULTS.authType),
     password: asString(record.password, SERVER_DEFAULTS.password),
     privateKeyPath: asString(record.privateKeyPath, SERVER_DEFAULTS.privateKeyPath),

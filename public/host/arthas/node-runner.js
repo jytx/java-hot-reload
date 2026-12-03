@@ -10,6 +10,7 @@
 
 const { emitLog } = require('../event-bridge.js');
 const { connect, disconnect } = require('../ssh/connection.js');
+const { effectiveUserOf } = require('../ssh/command-wrap.js');
 const arthasRemote = require('./arthas-remote.js');
 const attachGuard = require('./attach-guard.js');
 const remoteDeploy = require('./remote-deploy.js');
@@ -125,7 +126,12 @@ const precheckReasonOf = (context, target) => {
   const server = context.servers.get(target.serverId);
   if (server === undefined) return '找不到这台服务器的配置';
   if (context.remoteDirs[target.serverId] === undefined) return '该服务器没有上传目录';
-  return attachGuard.attachOwnerError(server.username, target.user);
+  // 校验用「实际执行命令的用户」：切换了身份的话，attach 的权限按目标用户算，
+  // 不是按 SSH 登录用户算（root 能 attach 任何人，appuser 只能 attach 自己的）
+  return attachGuard.attachOwnerError(
+    effectiveUserOf(server.username, server.startText),
+    target.user,
+  );
 };
 
 /**

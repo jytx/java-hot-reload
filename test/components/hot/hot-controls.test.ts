@@ -10,7 +10,8 @@ import type { ServerConfig } from '../../../src/types/config';
 import type { HotNode, ServerProbe } from '../../../src/components/hot/hot-rules';
 
 const server: ServerConfig = {
-  id: 's1', name: 's1', host: '127.0.0.1', port: 22, username: 'root', authType: 'password',
+  id: 's1', name: 's1', host: '127.0.0.1', port: 22, username: 'root', startText: '',
+  authType: 'password',
   password: '', privateKeyPath: '', passphrase: '', env: 'test', javaPath: 'java',
   bootJarPath: '/app/arthas-boot.jar', arthasVersion: '', remoteWorkDir: '/tmp/hotdeploy',
 };

@@ -113,7 +113,7 @@ const createRemoteDir = async (client, remoteDir, owner, timeoutMs) => {
   }
   if (result.code !== 0) {
     throw new Error(
-      `远端目录 ${remoteDir} 创建失败（mkdir 退出码 ${result.code}）：目录可能已存在，请换带随机后缀的目录名`,
+      `远端目录 ${remoteDir} 创建失败（mkdir 退出码 ${result.code}）：目录可能已存在，或当前执行身份对它没有写权限`,
     );
   }
   if (owner === '') return;
@@ -127,7 +127,7 @@ const createRemoteDir = async (client, remoteDir, owner, timeoutMs) => {
   }
   const actual = stat.stdout.trim();
   if (actual !== owner) {
-    throw new Error(`远端目录 ${remoteDir} 的属主是 ${actual}，不是 ${owner}，拒绝写入`);
+    throw new Error(`远端目录 ${remoteDir} 的属主是 ${actual}，不是执行用户 ${owner}，拒绝写入`);
   }
 };
 

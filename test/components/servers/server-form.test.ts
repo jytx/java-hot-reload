@@ -49,9 +49,43 @@ describe('表单结构', () => {
     expect(wrapper.find('.form-title').text()).toBe('新增服务器');
     const legends = wrapper.findAll('legend').map((item) => item.text());
     expect(legends).toEqual(['连接', '热更新']);
-    for (const field of ['name', 'host', 'port', 'username', 'password', 'javaPath', 'bootJarPath', 'arthasVersion', 'remoteWorkDir']) {
+    for (const field of ['name', 'host', 'port', 'username', 'startText', 'password', 'javaPath', 'bootJarPath', 'arthasVersion', 'remoteWorkDir']) {
       expect(wrapper.find(`[data-field="${field}"]`).exists()).toBe(true);
     }
+    wrapper.unmount();
+  });
+
+  it('「开始时发送文本」留空时说不切换，填了 su 就说明切到哪个用户', async () => {
+    const wrapper = mount(ServerForm, { props: { initial: makeServer({ id: 's1' }), title: '新增服务器' } });
+
+    expect(wrapper.find('[data-role="start-text-hint"]').text()).toContain('留空');
+    expect(wrapper.find('[data-role="start-text-dir-hint"]').exists()).toBe(false);
+
+    await wrapper.find('[data-field="startText"]').setValue('su - appuser');
+    expect(wrapper.find('[data-role="start-text-hint"]').text()).toContain('appuser');
+    // 切换身份后要提醒：上传目录得是那个用户能写的位置
+    expect(wrapper.find('[data-role="start-text-dir-hint"]').text()).toContain('能写');
+    wrapper.unmount();
+  });
+
+  it('「开始时发送文本」写成不是 su 的形式时，保存被拦下并说明原因', async () => {
+    const wrapper = mount(ServerForm, { props: { initial: makeServer({ id: 's1' }), title: '新增服务器' } });
+
+    await wrapper.find('[data-field="startText"]').setValue('cd /opt');
+    await wrapper.find('[data-action="save"]').trigger('submit');
+
+    expect(wrapper.find('[data-role="form-errors"]').text()).toContain('只支持 su 切换用户');
+    wrapper.unmount();
+  });
+
+  it('「开始时发送文本」填了 su 时照常保存', async () => {
+    const wrapper = mount(ServerForm, { props: { initial: makeServer({ id: 's1' }), title: '新增服务器' } });
+
+    await wrapper.find('[data-field="startText"]').setValue('su - appuser');
+    await wrapper.find('[data-action="save"]').trigger('submit');
+
+    expect(wrapper.emitted('save')).toHaveLength(1);
+    expect(wrapper.emitted('save')?.[0][0]).toMatchObject({ startText: 'su - appuser' });
     wrapper.unmount();
   });
 

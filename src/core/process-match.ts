@@ -55,14 +55,15 @@ export const matchProcesses = (processes: readonly ProbeProcess[], pattern: stri
 };
 
 /**
- * 属主校验：JVM 只允许同一用户 attach，root 除外。登录用户既不是 root、也不是目标进程的属主时拦截
- * @param loginUser - SSH 登录用户（即执行 arthas-boot 的用户，取 ServerConfig.username）
+ * 属主校验：JVM 只允许同一用户 attach，root 除外。实际执行命令的用户既不是 root、
+ * 也不是目标进程的属主时拦截
+ * @param loginUser - 实际执行命令的用户（取「开始时发送文本」切换后的用户，或 SSH 登录用户）
  * @param proc - 目标进程
  * @returns 可以 attach 时返回 null，否则返回给用户看的原因
  */
 export const ownerBlockReason = (loginUser: string, proc: ProbeProcess): string | null => {
   if (loginUser === 'root' || proc.user === loginUser) return null;
-  return `登录用户 ${loginUser} 既不是 root，也不是进程 ${proc.pid} 的属主 ${proc.user}，无法 attach`;
+  return `执行身份 ${loginUser} 既不是 root，也不是进程 ${proc.pid} 的属主 ${proc.user}，无法 attach`;
 };
 
 /**

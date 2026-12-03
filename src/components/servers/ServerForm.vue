@@ -9,6 +9,7 @@
 import { computed, ref, watch } from 'vue';
 import type { AuthType, ServerConfig } from '../../types/config';
 import { validateServer } from '../../core/validation';
+import { switchUserOf } from '../../core/server-identity';
 import { testConnection } from '../../services/hot-client';
 import { useConfig } from '../../composables/useConfig';
 import { duplicateEndpointOf, fingerprintOf } from './server-view';
@@ -153,6 +154,15 @@ const runTest = async (): Promise<void> => {
           <span class="field-label">用户名</span>
           <input v-model.trim="form.username" class="inp" data-field="username" placeholder="root" />
         </label>
+        <label class="field">
+          <span class="field-label">开始时发送文本</span>
+          <input
+            v-model.trim="form.startText"
+            class="inp mono"
+            data-field="startText"
+            placeholder="su - appuser"
+          />
+        </label>
 
         <div class="field">
           <span class="field-label">认证方式</span>
@@ -194,6 +204,19 @@ const runTest = async (): Promise<void> => {
           </label>
         </template>
       </div>
+      <!-- 「开始时发送文本」的含义与影响：切身份后 $HOME 与属主都跟着变 -->
+      <p class="form-hint" data-role="start-text-hint">
+        {{
+          form.startText.trim() === ''
+            ? '开始时发送文本：留空＝命令都以 SSH 登录用户的身份执行'
+            : `开始时发送文本：每条远端命令都在「${switchUserOf(form.startText) ?? '（无法识别）'}」的身份下执行，` +
+              '该用户的家目录（~/.arthas/lib）与目录属主都会跟着变'
+        }}
+      </p>
+      <p v-if="form.startText.trim() !== ''" class="form-hint" data-role="start-text-dir-hint">
+        切换身份后，「class 上传目录」必须是该用户能写的位置（如 /tmp/xxx 或该用户的家目录）；
+        root 建的家目录那个用户写不进去。
+      </p>
     </fieldset>
 
     <!-- 第二节：热更新（远端路径与版本） -->

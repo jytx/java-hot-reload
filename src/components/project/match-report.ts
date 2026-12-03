@@ -10,6 +10,7 @@
 import type { ProbeProcess, ProbeResult } from '../../types/probe';
 import type { ServerConfig } from '../../types/config';
 import { matchProcesses, ownerBlockReason } from '../../core/process-match';
+import { effectiveUserOf } from '../../core/server-identity';
 
 /** 一台服务器的匹配状态 */
 export type MatchStatus =
@@ -77,7 +78,7 @@ export const matchByPattern = (processes: readonly ProbeProcess[], pattern: stri
  * 生成某台服务器的匹配报告
  *
  * 属主口径与热更页执行前的拦截一致（core/process-match.ts 的 ownerBlockReason）：
- * 登录用户既不是 root、也不是进程属主时 attach 不了，这种进程匹配上了也要标出来，
+ * 实际执行命令的用户既不是 root、也不是进程属主时 attach 不了，这种进程匹配上了也要标出来，
  * 否则用户会以为这条绑定可以直接用。
  * @param server - 服务器（要 id、name 与登录用户名 username）
  * @param result - 探测结果
@@ -85,7 +86,7 @@ export const matchByPattern = (processes: readonly ProbeProcess[], pattern: stri
  * @returns 匹配报告
  */
 export const buildServerMatchReport = (
-  server: Pick<ServerConfig, 'id' | 'name' | 'username'>,
+  server: Pick<ServerConfig, 'id' | 'name' | 'username'> & { readonly startText?: string },
   result: ProbeResult,
   pattern: string,
 ): ServerMatchReport => {
@@ -115,7 +116,8 @@ export const buildServerMatchReport = (
     };
   }
   const blocked: AttachBlockedProcess[] = outcome.matched.flatMap((proc) => {
-    const reason = ownerBlockReason(server.username, proc);
+    // 按「实际执行命令的用户」判断：切换了执行身份的话不是 root，只能 attach 自己的进程
+    const reason = ownerBlockReason(effectiveUserOf(server.username, server.startText), proc);
     return reason === null ? [] : [{ proc, reason }];
   });
   const blockedPids = new Set(blocked.map((item) => item.proc.pid));

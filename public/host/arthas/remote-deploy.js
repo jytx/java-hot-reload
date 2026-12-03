@@ -21,6 +21,7 @@ const {
   remoteDirNameOf,
   execWithClient,
   shellQuote,
+  effectiveUserOf,
 } = require('../ssh/exec-channel.js');
 const arthasRemote = require('./arthas-remote.js');
 
@@ -44,6 +45,7 @@ const DIFF_TIMEOUT_MS = 300000;
  * @property {string} host
  * @property {number} port
  * @property {string} username
+ * @property {string} [startText] 开始时发送的文本：切换到另一个用户执行远端命令（如 su - appuser）
  * @property {'password' | 'privateKey'} authType
  * @property {string} password
  * @property {string} privateKeyPath
@@ -164,9 +166,17 @@ const uploadClassFiles = async (params) => {
             }
             // 工作目录可以递归创建，但必须是登录用户或 root 的、别人不能改动的真实目录：
             // 被低权用户抢先建好的话，批次目录建好后能被他改名换掉（规则见 dir-trust.js）。
-            await assertTrustedDir(client, workDir, server.username, UPLOAD_TIMEOUT_MS);
+            // 切换了执行身份的话，目录由目标用户建，属主按目标用户算。
+            await assertTrustedDir(client, workDir, effectiveUserOf(server.username, server.startText), UPLOAD_TIMEOUT_MS);
             // 最终批次目录仍由 uploadFiles 独占创建并校验属主。
-            return uploadFiles(client, remoteDir, payload, server.username, UPLOAD_TIMEOUT_MS, null);
+            return uploadFiles(
+              client,
+              remoteDir,
+              payload,
+              effectiveUserOf(server.username, server.startText),
+              UPLOAD_TIMEOUT_MS,
+              null,
+            );
           },
           UPLOAD_TIMEOUT_MS,
         );

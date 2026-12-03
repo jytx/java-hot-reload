@@ -24,12 +24,13 @@ const makeStatClient = (reply: { stdout: string; code: number }): { client: { ex
 };
 
 describe('dirTrustErrorOf', () => {
-  it('登录用户自己的 755 目录可信', () => {
+  it('执行用户自己的 755 目录可信', () => {
     expect(dirTrustErrorOf('deploy 755 directory\n', 'deploy')).toBeNull();
   });
 
-  it('root 的目录可信（登录用户不是 root 时往 /opt 这类地方写也是安全的）', () => {
+  it('root 的目录可信（属主是 root 就不是被抢先创建的）', () => {
     expect(dirTrustErrorOf('root 755 directory', 'deploy')).toBeNull();
+    expect(dirTrustErrorOf('root 755 directory', 'root')).toBeNull();
   });
 
   it('/tmp 那样人人可写但带 sticky 位的目录可信：只有属主能改名或删除自己的条目', () => {

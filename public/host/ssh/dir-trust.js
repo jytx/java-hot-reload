@@ -23,8 +23,14 @@ const OTHER_WRITE = 0o002;
 
 /**
  * 远端目录是否可信
+ *
+ * 属主必须是「实际执行命令的用户」或 root：这两个属主的目录不可能是同机的低权用户
+ * 抢先建出来的（抢先建的属主只能是他自己），所以写进去是安全的。
+ *
+ * 这里判的是「安全」，不是「能不能写」：属主是 root 的 755 目录，当前执行身份写不进去，
+ * 那是权限问题，由 mkdir 自己报（见 upload.js 的 createRemoteDir），不在这里猜。
  * @param {string} statOutput - `LC_ALL=C stat -c '%U %a %F' <目录>` 的标准输出，如 `root 1777 directory`
- * @param {string} owner - 期望的属主（SSH 登录用户名）
+ * @param {string} owner - 期望的属主（实际执行命令的用户名）
  * @returns {string | null} 不可信的原因；可信时返回 null
  */
 const dirTrustErrorOf = (statOutput, owner) => {
@@ -37,7 +43,7 @@ const dirTrustErrorOf = (statOutput, owner) => {
     return `是${typeText}而不是真实目录，拒绝写入：请把上传目录改成真实路径`;
   }
   if (actualOwner !== owner && actualOwner !== 'root') {
-    return `的属主是 ${actualOwner}，既不是登录用户 ${owner} 也不是 root，可能被别的用户抢先创建，拒绝写入`;
+    return `的属主是 ${actualOwner}，既不是执行用户 ${owner} 也不是 root，可能被别的用户抢先创建，拒绝写入`;
   }
   const mode = Number.parseInt(modeText, 8);
   const writableByOthers = (mode & GROUP_WRITE) !== 0 || (mode & OTHER_WRITE) !== 0;

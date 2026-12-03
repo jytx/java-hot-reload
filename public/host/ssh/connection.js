@@ -11,6 +11,8 @@
 const { Client } = require('ssh2');
 const { buildSshConfig } = require('./ssh-config.js');
 const { resolveTimeout } = require('./exec.js');
+const { shellQuote } = require('./shell-quote.js');
+const { wrapCommand } = require('./command-wrap.js');
 const { PLUGIN_DATA_DIR } = require('../local-files.js');
 const { createKnownHostsStore, createHostKeyGate } = require('./known-hosts.js');
 
@@ -57,6 +59,26 @@ const connectionErrorOf = (err, gate) => {
   const rejection = gate.rejection();
   if (rejection !== null) return new Error(rejection);
   return err instanceof Error ? err : new Error(String(err));
+};
+
+/**
+ * 给 client 装上「开始时发送文本」：把每条远端命令包进 su 的 -c 参数。
+ *
+ * 装在 client 上而不是各个发命令的地方：SSH 的 exec 通道每次都是独立的非交互会话，
+ * 没有会话状态，所以切换必须落在「每条命令」上。装在 client 的 exec 上，
+ * 上传文件那条路（upload.js 直接调 client.exec）也就一并切了身份。
+ * @param {import('./exec.js').SshClient} client - 已就绪的 client
+ * @param {import('./ssh-config.js').ServerConfigLike} config - 服务器配置
+ * @returns {import('./exec.js').SshClient} 同一个 client（exec 已被包装）
+ */
+const applyStartText = (client, config) => {
+  const startText = typeof config.startText === 'string' ? config.startText : '';
+  if (startText.trim() === '') return client;
+  const originalExec = client.exec.bind(client);
+  // ssh2 的 exec 有 (command, cb) 与 (command, options, cb) 两种签名，两种都要能透传
+  client.exec = (command, ...rest) =>
+    originalExec(wrapCommand(command, shellQuote, startText), ...rest);
+  return client;
 };
 
 /**
@@ -111,6 +133,7 @@ const withTempConnection = (config, fn, timeoutMs) =>
       setter();
     };
     client.on('ready', () => {
+      applyStartText(client, config);
       fn(client).then(
         (value) => finish(() => resolve(value)),
         (err) => finish(() => reject(err)),
@@ -160,7 +183,7 @@ const connect = (config, timeoutMs) =>
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      resolve(client);
+      resolve(applyStartText(client, config));
     });
     client.on('error', (err) => {
       if (settled) return;

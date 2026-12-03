@@ -33,10 +33,15 @@ export interface FakeSshState {
   reset: () => void;
 }
 
-/** 从 `cat > '<路径>'` 里取出远端路径 */
+/**
+ * 从 `cat > '<路径>'` 里取出远端路径
+ * 路径的引号可能被转义过（切换执行身份时整条命令被包进 su 的 -c 参数），
+ * 所以两种引号写法都要认
+ */
 const pathOfCatCommand = (command: string): string | null => {
-  const match = /^cat > '(.*)'$/.exec(command);
-  return match === null ? null : match[1];
+  const match = /cat > (?:'([^']*)'|\\'\\'([^']*)\\')/.exec(command);
+  if (match === null) return null;
+  return match[1] ?? match[2] ?? null;
 };
 
 /**
