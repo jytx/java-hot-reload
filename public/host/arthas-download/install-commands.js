@@ -122,7 +122,7 @@ const buildBootJarCheckCommand = (bootJarPath) =>
 
 /**
  * 从安装目录复制一份 boot jar 过去（脚本里再判一次存在就不复制：已存在不覆盖，那是共用的文件）
- * @param {string} version - 版本号（安装目录由它拼出来）
+ * @param {string} version - 版本号
  * @param {string} bootJarPath - boot jar 的远端绝对路径
  * @returns {string} 远端命令
  */
@@ -133,6 +133,29 @@ const buildCopyBootJarCommand = (version, bootJarPath) =>
       'if [ ! -f "$src" ]; then echo "安装目录缺少 arthas-boot.jar：$src" >&2; exit 1; fi; ' +
       'mkdir -p "$(dirname "$2")" && cp -f "$src" "$2"; ' +
       'fi',
+    [version, bootJarPath],
+  );
+
+/**
+ * 用新包里的 boot jar 换掉旧的那个（换之前先备份）
+ *
+ * 与 buildCopyBootJarCommand 的区别：那个「已存在就不复制」，这个是「已存在也换掉」。
+ * 换之前先把原文件备份成 <路径>.bak-<时间戳>：boot jar 是同一台机器上多个节点共用的文件，
+ * 换错了还能拿备份换回来。
+ *
+ * 两个文件内容完全相同时什么都不做（cmp -s 静默比较）：重复推同一个版本不会堆出一串备份。
+ * @param {string} version - 版本号
+ * @param {string} bootJarPath - boot jar 的远端绝对路径
+ * @returns {string} 远端命令
+ */
+const buildReplaceBootJarCommand = (version, bootJarPath) =>
+  remoteCommand(
+    'src="$HOME/.arthas/lib/$1/arthas/arthas-boot.jar"; ' +
+      'target="$2"; ' +
+      'if [ ! -f "$src" ]; then echo "安装目录缺少 arthas-boot.jar：$src" >&2; exit 1; fi; ' +
+      'if [ -f "$target" ] && cmp -s "$src" "$target"; then exit 0; fi; ' +
+      'if [ -f "$target" ]; then cp -f "$target" "$target.bak-$(date +%Y%m%d%H%M%S)" || exit 1; fi; ' +
+      'mkdir -p "$(dirname "$target")" && cp -f "$src" "$target"',
     [version, bootJarPath],
   );
 
@@ -167,6 +190,7 @@ module.exports = {
   buildJarCheckCommand,
   buildBootJarCheckCommand,
   buildCopyBootJarCommand,
+  buildReplaceBootJarCommand,
   buildCleanupCommand,
   parseInstalledVersions,
 };

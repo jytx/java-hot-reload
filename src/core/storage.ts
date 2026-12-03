@@ -92,6 +92,7 @@ const parseServer = (raw: unknown): ServerConfig | null => {
     env: asEnum<ServerEnv>(record.env, SERVER_ENVS, SERVER_DEFAULTS.env),
     javaPath: asString(record.javaPath, SERVER_DEFAULTS.javaPath),
     bootJarPath: asString(record.bootJarPath, SERVER_DEFAULTS.bootJarPath),
+    updateBootJar: asBool(record.updateBootJar, SERVER_DEFAULTS.updateBootJar),
     arthasVersion: asString(record.arthasVersion, SERVER_DEFAULTS.arthasVersion),
     remoteWorkDir: asString(record.remoteWorkDir, SERVER_DEFAULTS.remoteWorkDir),
   };

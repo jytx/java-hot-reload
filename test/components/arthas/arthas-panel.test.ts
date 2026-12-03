@@ -202,6 +202,36 @@ describe('Arthas 页的推送安装', () => {
     expect(wrapper.text()).toContain('推送失败：2 台都没装上');
     wrapper.unmount();
   });
+
+  it('库装上了但 boot jar 是另一个大版本时，推送结束要说明热更新仍会失败', async () => {
+    const wrapper = await mountPanel();
+    // 选 4.3.6 的包：这些机器的 boot jar 是 3.x，大版本对不上
+    const radios = wrapper.findAll('input[name="arthas-package"]');
+    const newer = radios.find((item) => (item.element as HTMLInputElement).value === '4.3.6');
+    await newer!.setValue(true);
+    await flushPromises();
+
+    await wrapper.find('#arthas-push').trigger('click');
+    await flushPromises();
+
+    const notice = wrapper.find('[data-role="push-notice"]');
+    expect(notice.exists()).toBe(true);
+    expect(notice.text()).toContain('热更新仍会失败');
+    expect(notice.text()).toContain('4.3.6');
+    wrapper.unmount();
+  });
+
+  it('boot jar 与库同大版本时不显示那条提醒', async () => {
+    const wrapper = await mountPanel();
+    // 默认选中的 3.7.3 与 boot jar 的 3.x 一致
+
+    await wrapper.find('#arthas-push').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('[data-role="push-notice"]').exists()).toBe(false);
+    expect(wrapper.text()).toContain('推送安装完成');
+    wrapper.unmount();
+  });
 });
 
 describe('Arthas 页的探测失败', () => {

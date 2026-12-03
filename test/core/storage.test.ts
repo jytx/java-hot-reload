@@ -50,6 +50,12 @@ describe('parseServers', () => {
     expect(parseServers([null, 42, 'x', server])).toEqual([server]);
   });
 
+  it('「一并更新 boot jar」开关：缺省是关的，类型不对也回退成关', () => {
+    expect(parseServers([{ ...makeServer({}) }])[0].updateBootJar).toBe(false);
+    expect(parseServers([{ ...makeServer({}), updateBootJar: 'yes' }])[0].updateBootJar).toBe(false);
+    expect(parseServers([{ ...makeServer({}), updateBootJar: true }])[0].updateBootJar).toBe(true);
+  });
+
   it('完整合法数据原样往返', () => {
     const servers = [
       makeServer({}),

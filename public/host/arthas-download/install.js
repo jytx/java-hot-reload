@@ -35,6 +35,7 @@ const {
   buildJarCheckCommand,
   buildBootJarCheckCommand,
   buildCopyBootJarCommand,
+  buildReplaceBootJarCommand,
   buildCleanupCommand,
   parseInstalledVersions,
 } = require('./install-commands.js');
@@ -46,7 +47,7 @@ const {
 
 /**
  * 推送安装用到的服务器信息：连接字段 + 安装相关字段
- * @typedef {ServerConfig & { id: string, name: string, remoteWorkDir: string, bootJarPath: string }} InstallTarget
+ * @typedef {ServerConfig & { id: string, name: string, remoteWorkDir: string, bootJarPath: string, updateBootJar?: boolean }} InstallTarget
  */
 
 /**
@@ -158,6 +159,25 @@ const detectUnzip = async (remote, client, timeoutMs) => {
 };
 
 /**
+ * 用新包里的 boot jar 换掉旧的（换之前先备份）
+ *
+ * 只在开了「一并更新 boot jar」时调用。
+ * @param {RemoteOps} remote - 远端能力
+ * @param {object} client - 已连接的客户端
+ * @param {string} version - Arthas 版本
+ * @param {string} bootJarPath - boot jar 的远端绝对路径
+ * @param {number} timeoutMs - 超时上限（毫秒）
+ * @returns {Promise<void>} 换完落定
+ */
+const replaceBootJar = async (remote, client, version, bootJarPath, timeoutMs) => {
+  await execChecked(remote, client, buildReplaceBootJarCommand(version, bootJarPath), timeoutMs);
+  const replaced = await execChecked(remote, client, buildBootJarCheckCommand(bootJarPath), timeoutMs);
+  if (replaced.stdout.trim() !== 'yes') {
+    throw new Error(`boot jar 更新后仍不存在：${bootJarPath}`);
+  }
+};
+
+/**
  * 把完整包推送并安装到一台服务器
  * @param {InstallRequest} request - 安装请求
  * @returns {Promise<PushResult>} 推送结果
@@ -175,7 +195,15 @@ const installToServer = async (request) => {
         const listed = await execChecked(remote, client, buildListInstalledCommand(), timeoutMs);
         if (parseInstalledVersions(listed.stdout).includes(version)) {
           const missing = await missingRequiredJars(remote, client, version, timeoutMs);
-          if (missing.length === 0) return { skipped: true };
+          if (missing.length === 0) {
+            // 库不用重装，但开了「一并更新 boot jar」时仍要把 boot jar 换掉：
+            // 用户想换 boot jar 时库往往早就装好了，这时直接跳过就永远换不了
+            const bootJarPath = typeof server.bootJarPath === 'string' ? server.bootJarPath : '';
+            if (server.updateBootJar === true && bootJarPath.trim() !== '') {
+              await replaceBootJar(remote, client, version, bootJarPath, timeoutMs);
+            }
+            return { skipped: true };
+          }
         }
         if (typeof server.remoteWorkDir !== 'string' || server.remoteWorkDir.trim() === '') {
           throw new Error('服务器未配置上传目录（remoteWorkDir）');
@@ -211,15 +239,20 @@ const installToServer = async (request) => {
           if (missing.length > 0) {
             throw new Error(`解压后缺少 ${missing.join('、')}`);
           }
-          // boot jar：已存在不覆盖；没配 bootJarPath 的老配置就跳过这一步（库已经装好了）
+          // boot jar：默认已存在就不覆盖（那是多个节点共用的文件）；没配 bootJarPath 的老配置跳过这一步（库已经装好了）
           const bootJarPath = typeof server.bootJarPath === 'string' ? server.bootJarPath : '';
           if (bootJarPath.trim() !== '') {
-            const bootExists = await execChecked(remote, client, buildBootJarCheckCommand(bootJarPath), timeoutMs);
-            if (bootExists.stdout.trim() !== 'yes') {
-              await execChecked(remote, client, buildCopyBootJarCommand(version, bootJarPath), timeoutMs);
-              const copied = await execChecked(remote, client, buildBootJarCheckCommand(bootJarPath), timeoutMs);
-              if (copied.stdout.trim() !== 'yes') {
-                throw new Error(`boot jar 复制后仍不存在：${bootJarPath}`);
+            if (server.updateBootJar === true) {
+              // 开关打开：用新包里的 boot jar 换掉旧的（命令内部先备份、内容相同则不动）
+              await replaceBootJar(remote, client, version, bootJarPath, timeoutMs);
+            } else {
+              const bootExists = await execChecked(remote, client, buildBootJarCheckCommand(bootJarPath), timeoutMs);
+              if (bootExists.stdout.trim() !== 'yes') {
+                await execChecked(remote, client, buildCopyBootJarCommand(version, bootJarPath), timeoutMs);
+                const copied = await execChecked(remote, client, buildBootJarCheckCommand(bootJarPath), timeoutMs);
+                if (copied.stdout.trim() !== 'yes') {
+                  throw new Error(`boot jar 复制后仍不存在：${bootJarPath}`);
+                }
               }
             }
           }

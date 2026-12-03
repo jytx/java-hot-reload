@@ -86,6 +86,8 @@ export interface InstallServer {
   passphrase: string;
   remoteWorkDir: string;
   bootJarPath: string;
+  /** 推送时是否一并更新 boot jar（用新包里的 arthas-boot.jar 覆盖 bootJarPath） */
+  updateBootJar?: boolean;
 }
 
 /**
@@ -146,6 +148,8 @@ export interface FakeRemoteBehavior {
   extractError?: string;
   /** boot jar 复制命令的失败文案；设置后返回非零退出码 */
   copyBootJarError?: string;
+  /** boot jar 替换命令（开了「一并更新 boot jar」时用的那条）的失败文案 */
+  replaceBootJarError?: string;
   /** 复制后 boot jar 是否出现；默认出现 */
   bootJarAppearsAfterCopy?: boolean;
   /** 连接就绪前抛错（模拟连不上） */
@@ -222,6 +226,14 @@ export const makeFakeRemote = (
         return { stdout: '', stderr: behavior.copyBootJarError, code: 1 };
       }
       if (behavior.bootJarAppearsAfterCopy !== false) bootJarExists = true;
+      return { stdout: '', stderr: '', code: 0 };
+    }
+    // 替换 boot jar 的那条命令（开了「一并更新 boot jar」时用）
+    if (command.includes('cmp -s "$src" "$target"')) {
+      if (behavior.replaceBootJarError !== undefined) {
+        return { stdout: '', stderr: behavior.replaceBootJarError, code: 1 };
+      }
+      bootJarExists = true;
       return { stdout: '', stderr: '', code: 0 };
     }
     if (command.includes('unzip -q -o') || command.includes('jar xf "$2"')) {

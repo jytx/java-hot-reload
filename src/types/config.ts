@@ -33,6 +33,17 @@ export interface ServerConfig {
   env: ServerEnv;
   javaPath: string;             // 远端启动 arthas-boot 的 java
   bootJarPath: string;          // arthas-boot.jar 绝对路径
+  /**
+   * 推送安装时是否一并更新 boot jar。
+   *
+   * 默认关闭：boot jar 通常被同一台机器上的多个节点共用，覆盖它会改变所有节点
+   * 下次启动用的版本；而库与 boot jar 必须同一个大版本（3.x 的 boot 只认 3.x 的库），
+   * 盲目覆盖可能把正在用的 3.x boot 换成 4.x。
+   *
+   * 开启后：推送时用新包里的 arthas-boot.jar 覆盖 bootJarPath。覆盖前把原文件备份成
+   * <路径>.bak-<时间戳>；两个文件内容完全相同时既不覆盖也不备份（重复推同一版本不会堆备份）。
+   */
+  updateBootJar: boolean;
   arthasVersion: string;        // '' 表示自动取 ~/.arthas/lib 下最高版本
   /**
    * class 上传目录（服务器上的绝对路径）。
@@ -103,6 +114,7 @@ export const SERVER_DEFAULTS: ServerDefaults = {
   env: 'test',
   javaPath: 'java',
   bootJarPath: '/app/arthas/arthas-boot.jar',
+  updateBootJar: false,
   arthasVersion: '',
   remoteWorkDir: '/tmp/hotdeploy',
 };

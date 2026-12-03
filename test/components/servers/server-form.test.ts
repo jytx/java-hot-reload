@@ -49,9 +49,24 @@ describe('表单结构', () => {
     expect(wrapper.find('.form-title').text()).toBe('新增服务器');
     const legends = wrapper.findAll('legend').map((item) => item.text());
     expect(legends).toEqual(['连接', '热更新']);
-    for (const field of ['name', 'host', 'port', 'username', 'startText', 'password', 'javaPath', 'bootJarPath', 'arthasVersion', 'remoteWorkDir']) {
+    for (const field of ['name', 'host', 'port', 'username', 'startText', 'password', 'javaPath', 'bootJarPath', 'updateBootJar', 'arthasVersion', 'remoteWorkDir']) {
       expect(wrapper.find(`[data-field="${field}"]`).exists()).toBe(true);
     }
+    wrapper.unmount();
+  });
+
+  it('「一并更新 boot jar」默认不勾；勾上后保存时带上，并说明这是共用文件', async () => {
+    const wrapper = mount(ServerForm, { props: { initial: makeServer({ id: 's1' }), title: '新增服务器' } });
+
+    const box = wrapper.find('[data-field="updateBootJar"]');
+    expect((box.element as HTMLInputElement).checked).toBe(false);
+    // 要说清覆盖的影响：boot jar 是多个节点共用的
+    expect(wrapper.find('[data-role="update-boot-jar-hint"]').text()).toContain('多个节点共用');
+
+    await box.setValue(true);
+    await wrapper.find('[data-action="save"]').trigger('submit');
+
+    expect(wrapper.emitted('save')?.[0][0]).toMatchObject({ updateBootJar: true });
     wrapper.unmount();
   });
 

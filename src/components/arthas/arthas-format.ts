@@ -292,6 +292,48 @@ export const planPush = (
 };
 
 /**
+ * 推送结束后要提醒的事：库装上了，但这些机器上的 boot jar 与它不是同一个大版本
+ *
+ * 推送只装库、不动已存在的 boot jar（那是同一台机器上多个节点共用的文件），所以推完 4.x 的库，
+ * 一台 boot jar 是 3.x 的机器依然热更新不了：3.x 的 boot 只认 3.x 的库。
+ * 这件事必须在推送结束时直接说出来，不能只让用户自己从推送计划那行小字里推出来。
+ *
+ * 传入的 states 要用推送后重新探测过的：开了「一并更新 boot jar」时 boot jar 已经被换掉，
+ * 重新探测后大版本对上了，这条提醒自然不会出现。
+ * @param states - 各服务器的现状（推送后重新探测过的）
+ * @param version - 推送的版本
+ * @param results - 每台服务器的推送结果
+ * @returns 提醒文案；没有问题时为 null
+ */
+export const bootJarMismatchNotice = (
+  states: readonly ServerArthasState[],
+  version: string,
+  results: readonly PushResult[],
+): string | null => {
+  const target = version.trim();
+  const major = majorVersionOf(target);
+  if (major === null) return null;
+  const byId = new Map(states.map((state) => [state.serverId, state]));
+  const mismatched = results
+    // 只看这次真的装了库的机器：跳过的（早就装过同版本）不算这次的成果
+    .filter((result) => result.ok && !result.skipped)
+    .map((result) => byId.get(result.serverId))
+    .filter((state): state is ServerArthasState => state !== undefined)
+    .filter((state) => state.bootJarMajorVersion !== null && state.bootJarMajorVersion !== major);
+  if (mismatched.length === 0) return null;
+  const names = mismatched.map((state) => `${state.serverName}（boot jar ${state.bootJarMajorVersion}.x）`);
+  const bootMajors = [...new Set(mismatched.map((state) => state.bootJarMajorVersion))].map(
+    (value) => `${value}.x`,
+  );
+  return (
+    `Arthas ${target} 已装到 ${names.join('、')}，但这些机器上的 boot jar 与它不是同一个大版本：` +
+    `${major}.x 的库要配 ${major}.x 的 boot jar，热更新仍会失败。` +
+    `请在「Arthas」页改推 ${bootMajors.join('、')} 的版本，` +
+    `或在服务器配置里开启「一并更新 boot jar」后重新推送（boot jar 是多个节点共用的文件，覆盖前会自动备份）。`
+  );
+};
+
+/**
  * 依据各服务器的现状给出一个建议的下载版本：与 boot jar 的大版本一致，
  * 并优先沿用服务器上已装的版本（方案 §6）。
  *
@@ -301,8 +343,7 @@ export const planPush = (
  * @param states - 各服务器的现状
  * @param candidates - 候选版本（官方版本列表）
  * @returns 建议的版本；一个都没有时为 null
- */
-export const suggestDefaultVersion = (
+ */export const suggestDefaultVersion = (
   states: readonly ServerArthasState[],
   candidates: readonly string[],
 ): string | null => {

@@ -3,6 +3,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  bootJarMismatchNotice,
   failedPushText,
   formatBytes,
   formatDate,
@@ -342,5 +343,66 @@ describe('pushResultView', () => {
 
   it('没有结果时为 null', () => {
     expect(pushResultView(undefined)).toBeNull();
+  });
+});
+
+describe('bootJarMismatchNotice', () => {
+  /** 构造一条推送结果 */
+  const makeResult = (overrides: Partial<PushResult>): PushResult => ({
+    serverId: 'srv-101',
+    ok: true,
+    skipped: false,
+    error: null,
+    ...overrides,
+  });
+
+  it('库装上了但 boot jar 是另一个大版本：要提醒热更新仍会失败', () => {
+    const states = [makeState({ serverId: 'srv-101', serverName: '测试机', bootJarMajorVersion: 3 })];
+    const notice = bootJarMismatchNotice(states, '4.3.6', [makeResult({})]);
+
+    expect(notice).not.toBeNull();
+    expect(notice).toContain('4.3.6');
+    expect(notice).toContain('测试机');
+    expect(notice).toContain('3.x');
+    expect(notice).toContain('热更新仍会失败');
+    // 要给出两条路：改推同大版本，或开启「一并更新 boot jar」
+    expect(notice).toContain('一并更新 boot jar');
+  });
+
+  it('boot jar 与库同大版本时不提醒', () => {
+    const states = [makeState({ serverId: 'srv-101', bootJarMajorVersion: 4 })];
+    expect(bootJarMismatchNotice(states, '4.3.6', [makeResult({})])).toBeNull();
+  });
+
+  it('跳过的（早就装过同版本）不算这次的成果，不提醒', () => {
+    const states = [makeState({ serverId: 'srv-101', bootJarMajorVersion: 3 })];
+    expect(bootJarMismatchNotice(states, '4.3.6', [makeResult({ skipped: true })])).toBeNull();
+  });
+
+  it('推送失败的机器不提醒', () => {
+    const states = [makeState({ serverId: 'srv-101', bootJarMajorVersion: 3 })];
+    expect(bootJarMismatchNotice(states, '4.3.6', [makeResult({ ok: false, error: '连不上' })])).toBeNull();
+  });
+
+  it('读不到 boot jar 大版本时无从判断，不提醒', () => {
+    const states = [makeState({ serverId: 'srv-101', bootJarMajorVersion: null })];
+    expect(bootJarMismatchNotice(states, '4.3.6', [makeResult({})])).toBeNull();
+  });
+
+  it('多台机器时把不匹配的都列出来', () => {
+    const states = [
+      makeState({ serverId: 'srv-101', serverName: '甲机', bootJarMajorVersion: 3 }),
+      makeState({ serverId: 'srv-102', serverName: '乙机', bootJarMajorVersion: 4 }),
+      makeState({ serverId: 'srv-103', serverName: '丙机', bootJarMajorVersion: 3 }),
+    ];
+    const notice = bootJarMismatchNotice(states, '4.3.6', [
+      makeResult({ serverId: 'srv-101' }),
+      makeResult({ serverId: 'srv-102' }),
+      makeResult({ serverId: 'srv-103' }),
+    ]);
+
+    expect(notice).toContain('甲机');
+    expect(notice).toContain('丙机');
+    expect(notice).not.toContain('乙机');
   });
 });

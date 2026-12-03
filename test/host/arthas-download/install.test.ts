@@ -12,6 +12,7 @@ import {
   buildJarCheckCommand,
   buildBootJarCheckCommand,
   buildCopyBootJarCommand,
+  buildReplaceBootJarCommand,
   buildStatDirCommand,
   buildCleanupCommand,
   parseInstalledVersions,
@@ -73,6 +74,18 @@ describe('命令构造', () => {
     expect(buildCopyBootJarCommand(VERSION, '/app/arthas/arthas-boot.jar')).toContain('exit 1');
   });
 
+  it('替换 boot jar：换之前先备份，内容相同就不动', () => {
+    const command = buildReplaceBootJarCommand(VERSION, '/app/arthas/arthas-boot.jar');
+    // 备份：原文件另存一份带时间戳的
+    expect(command).toContain('cp -f "$target" "$target.bak-$(date +%Y%m%d%H%M%S)"');
+    // 内容完全相同时什么都不做（重复推同一版本不会堆出一串备份）
+    expect(command).toContain('cmp -s "$src" "$target"');
+    // 新文件放到位
+    expect(command).toContain('cp -f "$src" "$target"');
+    // 安装目录里没有 boot jar 时要报错，不能静默跳过
+    expect(command).toContain('安装目录缺少 arthas-boot.jar');
+  });
+
   it('清理上传目录用 rm -rf -- 开头，避免路径被当成选项', () => {
     expect(buildCleanupCommand('/tmp/hotdeploy/arthas-1')).toContain("rm -rf -- \"$1\"");
   });
@@ -113,6 +126,24 @@ describe('installToServer', () => {
     expect(result).toEqual({ serverId: 's1', ok: true, skipped: true, error: null });
     expect(uploads).toHaveLength(0);
     expect(commands).toHaveLength(2);
+  });
+
+  it('库已装好时也能换 boot jar：用户想换的时候库往往早就装好了', async () => {
+    const { remote, commands, uploads } = makeFakeRemote({ installed: '3.7.3\n' });
+    const result = await installToServer({
+      server: makeInstallServer({ updateBootJar: true }),
+      version: VERSION,
+      packagePath: PACKAGE_PATH,
+      size: 1024,
+      remote,
+      timeoutMs: 5000,
+      onProgress: () => {},
+    });
+
+    expect(result).toEqual({ serverId: 's1', ok: true, skipped: true, error: null });
+    // 库不用重传，但 boot jar 照样换掉了
+    expect(uploads).toHaveLength(0);
+    expect(commands.some((command) => command.includes('cmp -s "$src" "$target"'))).toBe(true);
   });
 
   it('正常安装：上传、解压、校验三个 jar、复制 boot jar、清理上传目录', async () => {
@@ -179,6 +210,61 @@ describe('installToServer', () => {
 
     expect(result.ok).toBe(true);
     expect(commands.some((command) => command.includes('cp -f "$src" "$2"'))).toBe(false);
+  });
+
+  it('开了「一并更新 boot jar」时：用新包里的 boot jar 换掉旧的', async () => {
+    const { remote, commands } = makeFakeRemote({ bootJarExists: true });
+    const result = await installToServer({
+      server: makeInstallServer({ updateBootJar: true }),
+      version: VERSION,
+      packagePath: PACKAGE_PATH,
+      size: 1024,
+      remote,
+      timeoutMs: 5000,
+      onProgress: () => {},
+    });
+
+    expect(result.ok).toBe(true);
+    // 走的是替换命令（先备份再换），不是「已存在就不复制」那条
+    expect(commands.some((command) => command.includes('cmp -s "$src" "$target"'))).toBe(true);
+    expect(commands.some((command) => command.includes('cp -f "$target" "$target.bak-'))).toBe(true);
+    // 换完再确认一次它在不在
+    expect(commands.some((command) => command.includes('if [ -f "$1" ]; then echo yes'))).toBe(true);
+  });
+
+  it('没开开关时即便 boot jar 已存在也不动它', async () => {
+    const { remote, commands } = makeFakeRemote({ bootJarExists: true });
+    const result = await installToServer({
+      server: makeInstallServer({ updateBootJar: false }),
+      version: VERSION,
+      packagePath: PACKAGE_PATH,
+      size: 1024,
+      remote,
+      timeoutMs: 5000,
+      onProgress: () => {},
+    });
+
+    expect(result.ok).toBe(true);
+    expect(commands.some((command) => command.includes('cmp -s "$src" "$target"'))).toBe(false);
+  });
+
+  it('替换 boot jar 失败时算失败，并给出原因', async () => {
+    const { remote } = makeFakeRemote({
+      bootJarExists: true,
+      replaceBootJarError: 'Permission denied',
+    });
+    const result = await installToServer({
+      server: makeInstallServer({ updateBootJar: true }),
+      version: VERSION,
+      packagePath: PACKAGE_PATH,
+      size: 1024,
+      remote,
+      timeoutMs: 5000,
+      onProgress: () => {},
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain('Permission denied');
   });
 
   it('没配 boot jar 路径时跳过复制，库照样装好', async () => {

@@ -253,6 +253,15 @@ const runTest = async (): Promise<void> => {
             placeholder="/app/arthas/arthas-boot.jar"
           />
         </label>
+        <div class="field">
+          <span class="field-label">一并更新 boot jar</span>
+          <span class="radio-row">
+            <label class="radio">
+              <input type="checkbox" v-model="form.updateBootJar" data-field="updateBootJar" />
+              推送时用新包里的 arthas-boot.jar 覆盖上面的路径
+            </label>
+          </span>
+        </div>
         <label class="field">
           <span class="field-label">使用版本</span>
           <input
@@ -283,6 +292,13 @@ const runTest = async (): Promise<void> => {
             ? `这台服务器已装：${installedVersions.join('、')}；留空＝自动取已装的最高版本`
             : '留空＝自动取 ~/.arthas/lib 下最高版本；指定版本必须形如 3.7.3'
         }}
+      </p>
+      <!-- 「一并更新 boot jar」的影响：它是共用文件，且必须与库同大版本 -->
+      <p class="form-hint" data-role="update-boot-jar-hint">
+        默认不更新：boot jar 常被同一台机器上的多个节点共用，覆盖会影响所有节点；
+        而且库与 boot jar 必须同一个大版本（3.x 的 boot 只认 3.x 的库）。
+        开启后推送会用新包里的 arthas-boot.jar 覆盖它，覆盖前自动备份成「.bak-时间戳」，
+        两个文件内容完全相同时不覆盖。
       </p>
     </fieldset>
 

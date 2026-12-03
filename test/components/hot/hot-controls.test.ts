@@ -14,6 +14,7 @@ const server: ServerConfig = {
   authType: 'password',
   password: '', privateKeyPath: '', passphrase: '', env: 'test', javaPath: 'java',
   bootJarPath: '/app/arthas-boot.jar', arthasVersion: '', remoteWorkDir: '/tmp/hotdeploy',
+  updateBootJar: false,
 };
 
 const probe: ServerProbe = {

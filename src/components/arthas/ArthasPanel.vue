@@ -37,6 +37,7 @@ import {
   useArthasPageState,
 } from './arthas-page-state';
 import {
+  bootJarMismatchNotice,
   failedPushText,
   planPush,
   pushSummaryText,
@@ -66,6 +67,8 @@ const selectedPackageVersion = ref('');
 const officialVersions = ref<string[]>([]);
 /** 推送失败的原因（整条链路抛异常，或还没选包、没勾服务器） */
 const pushError = ref<string | null>(null);
+/** 推送完成后要提醒的事（库装上了但 boot jar 大版本对不上）；没有则 null */
+const pushNotice = ref<string | null>(null);
 /** 等待生产环境确认的推送目标；null 表示没有待确认的推送 */
 const pendingPush = ref<ServerConfig[] | null>(null);
 
@@ -127,6 +130,7 @@ const selectPackage = (version: string): void => {
  */
 const doPush = async (targets: readonly ServerConfig[]): Promise<void> => {
   pushError.value = null;
+  pushNotice.value = null;
   beginPush();
   try {
     const results = await pushArthas(selectedPackageVersion.value, [...targets]);
@@ -139,7 +143,17 @@ const doPush = async (targets: readonly ServerConfig[]): Promise<void> => {
     if (summary.failed > 0) {
       pushError.value = failedPushText(summary);
     }
-    toast.show(pushSummaryText(summary));
+    // 库装上了不等于能用了：推送不会覆盖已存在的 boot jar（多个节点共用），
+    // boot jar 与库不是同一个大版本时热更新照样失败，这件事要在推送结束时说出来
+    const mismatch = bootJarMismatchNotice(serverStates.value, selectedPackageVersion.value, results);
+    pushNotice.value = mismatch;
+    if (summary.failed > 0) {
+      toast.show(pushSummaryText(summary));
+    } else if (mismatch !== null) {
+      toast.show('推送完成，但 boot jar 大版本不匹配，热更新仍会失败');
+    } else {
+      toast.show(pushSummaryText(summary));
+    }
   } catch (err) {
     finishPush(null);
     pushError.value = err instanceof Error ? err.message : String(err);
@@ -247,6 +261,7 @@ onMounted(() => {
         :pushing="push.running.value"
         :probing="probing"
         :error="pushError"
+        :notice="pushNotice"
         @toggle="toggleServer"
         @push="startPush"
         @reprobe="probeServers(true)"

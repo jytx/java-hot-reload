@@ -29,6 +29,8 @@ export interface PushSectionProps {
   probing: boolean;
   /** 推送失败的原因；没有则 null */
   error: string | null;
+  /** 推送完成后要提醒的事（如库装上了但 boot jar 大版本对不上）；没有则 null */
+  notice: string | null;
 }
 
 const props = defineProps<PushSectionProps>();
@@ -84,6 +86,8 @@ const rows = computed<PushRow[]>(() =>
     </div>
 
     <p v-if="props.error" class="form-errors">{{ props.error }}</p>
+    <!-- 推送完成后的提醒：库装上了不等于能用了（boot jar 大版本对不上时热更新仍会失败） -->
+    <p v-if="props.notice" class="form-notice" data-role="push-notice">{{ props.notice }}</p>
 
     <div class="arthas-push-list">
       <div v-for="row in rows" :key="row.plan.serverId" class="arthas-push-item">
@@ -114,7 +118,8 @@ const rows = computed<PushRow[]>(() =>
     </div>
 
     <p class="form-hint">
-      安装位置：登录用户的 ~/.arthas/lib/<版本>/arthas；boot jar 已存在不覆盖
+      安装位置：登录用户的 ~/.arthas/lib/<版本>/arthas；boot jar 默认已存在不覆盖，
+      服务器配置里开了「一并更新 boot jar」才会替换（替换前自动备份）
     </p>
   </fieldset>
 </template>
