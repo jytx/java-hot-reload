@@ -15,10 +15,11 @@ export default [
   // 版本列表与探测结果都是异步拿到的，等它们到齐再断言
   { kind: 'waitMs', ms: 800 },
 
-  // 下载区：版本下拉（带官方版本列表）、镜像、代理
+  // 下载区：版本下拉（原生 select，与镜像同一套外观）、镜像、代理
   { kind: 'assert', selector: '#arthas-version' },
-  // datalist 里的 option 不参与布局渲染，只能断言存在（内容与排序由单测覆盖）
-  { kind: 'assert', selector: '#arthas-version-options option' },
+  // 版本下拉与镜像下拉都是原生 <select>：选项直接参与布局渲染
+  { kind: 'assert', selector: '#arthas-version option[value="3.7.3"]', text: '3.7.3' },
+  { kind: 'assert', selector: '#arthas-version option[value="__manual__"]', text: '手动输入版本号…' },
   { kind: 'assert', selector: '#arthas-mirror' },
   { kind: 'assert', selector: '#arthas-use-proxy' },
   { kind: 'assert', selector: '#arthas-proxy' },
@@ -34,7 +35,7 @@ export default [
   { kind: 'shot', file: '01-三块区域.png' },
 
   // 下载一个本地包库里还没有的版本：4.3.5
-  { kind: 'type', selector: '#arthas-version', text: '4.3.5' },
+  { kind: 'select', selector: '#arthas-version', value: '4.3.5' },
   { kind: 'click', selector: '#arthas-download' },
   // 进度条先出现，再等下载结束、包库刷新
   { kind: 'waitFor', selector: '.progress-line', state: 'visible', timeoutMs: 10000 },
@@ -60,4 +61,14 @@ export default [
   // 装完重新探测，已装版本跟着刷新：这次会跳过
   { kind: 'assert', selector: '.push-row', text: '已装 4.3.5，将跳过' },
   { kind: 'shot', file: '03-推送完成.png' },
+
+  // 手填版本号：下拉里选「手动输入版本号…」后出现输入框，填完回车生效
+  { kind: 'select', selector: '#arthas-version', value: '__manual__' },
+  { kind: 'waitFor', selector: '#arthas-version-manual', state: 'visible' },
+  { kind: 'type', selector: '#arthas-version-manual', text: '3.6.0' },
+  { kind: 'key', key: 'Enter' },
+  // 手填的版本不在官方列表里，下拉里要能看到它（否则框会显示成空白）
+  { kind: 'assert', selector: '#arthas-version option[value="3.6.0"]', text: '3.6.0' },
+  { kind: 'assert', selector: '#arthas-version', text: '3.6.0' },
+  { kind: 'shot', file: '04-手填版本号.png' },
 ];

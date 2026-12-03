@@ -10,9 +10,12 @@
 import { onMounted, ref, watch } from 'vue';
 import type { ArthasMirror } from '../../types/run';
 import { downloadArthas, listArthasVersions } from '../../services/hot-client';
-import { isValidVersion, normalizeVersions } from '../../core/arthas-versions';
+import { isValidVersion, normalizeVersions, versionOptionsOf } from '../../core/arthas-versions';
 import { MIRROR_OPTIONS } from './arthas-format';
 import { beginDownload, ensureProgressSubscribed, finishDownload, useArthasPageState } from './arthas-page-state';
+
+/** 下拉里代表「手动输入版本号」的那一项的值 */
+const MANUAL_VERSION = '__manual__';
 
 /** 组件的属性 */
 export interface DownloadSectionProps {
@@ -33,6 +36,10 @@ const { download } = useArthasPageState();
 const versions = ref<string[]>([]);
 /** 当前版本：可以是下拉里的版本，也可以是手填的 */
 const version = ref('');
+/** 是否正在手填版本号：选了下拉里的「手动输入版本号…」时为 true */
+const manualMode = ref(false);
+/** 手填的版本号 */
+const manualVersion = ref('');
 /** 正在拉版本列表 */
 const loadingVersions = ref(false);
 /** 拉版本列表失败的原因 */
@@ -46,6 +53,9 @@ const proxy = ref('http://127.0.0.1:7890');
 /** 用户是否自己改过版本：改过之后就不再用建议版本覆盖 */
 const versionTouched = ref(false);
 
+/** 下拉的选项：官方版本 + 当前生效的版本（手填的可能不在官方列表里） */
+const versionOptions = (): string[] => versionOptionsOf(versions.value, version.value);
+
 // 建议版本是探测完服务器才拿得到的，比版本列表晚到：这时补上（用户没改过版本才补）
 watch(
   () => props.suggestedVersion,
@@ -53,6 +63,47 @@ watch(
     if (next !== '' && !versionTouched.value) version.value = next;
   },
 );
+
+/**
+ * 用户在下拉里换了版本：取选中的值，再决定是切到手填还是直接生效
+ * @param event - select 的 change 事件
+ */
+const onVersionChange = (event: Event): void => {
+  const target = event.target;
+  if (!(target instanceof HTMLSelectElement)) return;
+  onVersionSelect(target.value);
+};
+
+/**
+ * 用户在下拉里选了什么
+ * 选「手动输入版本号…」时切换到手填模式；选具体版本时直接生效
+ * @param value - 下拉的选中值
+ */
+const onVersionSelect = (value: string): void => {
+  if (value === MANUAL_VERSION) {
+    manualMode.value = true;
+    manualVersion.value = version.value;
+    return;
+  }
+  manualMode.value = false;
+  version.value = value;
+  versionTouched.value = true;
+};
+
+/**
+ * 手填的版本号生效：格式不对就不生效，页面上给原因
+ */
+const applyManualVersion = (): void => {
+  const typed = manualVersion.value.trim();
+  if (!isValidVersion(typed)) {
+    download.error.value = '版本号格式不对，应为 x.y.z（例如 3.7.3）';
+    return;
+  }
+  version.value = typed;
+  versionTouched.value = true;
+  manualMode.value = false;
+  download.error.value = null;
+};
 
 /** 要传给宿主的代理地址：不用代理时传 null */
 const proxyAddress = (): string | null => {
@@ -101,6 +152,11 @@ const loadVersions = async (): Promise<void> => {
  * @returns 下载结束后 resolve
  */
 const startDownload = async (): Promise<void> => {
+  // 手填模式下先把手填的版本号定下来：格式不对的话这里就被拦住，页面给出原因
+  if (manualMode.value) {
+    applyManualVersion();
+    if (manualMode.value) return;
+  }
   const target = version.value.trim();
   if (!isValidVersion(target)) {
     download.error.value = '版本号格式不对，应为 x.y.z（例如 3.7.3）';
@@ -132,17 +188,15 @@ onMounted(() => {
     <div class="fgrid">
       <label class="field">
         <span class="arthas-label">版本</span>
-        <input
+        <select
           id="arthas-version"
           class="inp"
-          list="arthas-version-options"
-          v-model="version"
-          placeholder="3.7.3"
-          @input="versionTouched = true"
-        />
-        <datalist id="arthas-version-options">
-          <option v-for="item in versions" :key="item" :value="item" />
-        </datalist>
+          :value="manualMode ? MANUAL_VERSION : version"
+          @change="onVersionChange"
+        >
+          <option v-for="item in versionOptions()" :key="item" :value="item">{{ item }}</option>
+          <option :value="MANUAL_VERSION">手动输入版本号…</option>
+        </select>
         <button class="btn" type="button" :disabled="loadingVersions" @click="loadVersions">
           {{ loadingVersions ? '获取中…' : '获取版本列表' }}
         </button>
@@ -158,6 +212,19 @@ onMounted(() => {
           {{ download.running.value ? '下载中…' : '下载' }}
         </button>
       </label>
+    </div>
+
+    <!-- 手填版本号：只在下拉里选了「手动输入版本号…」时出现 -->
+    <div v-if="manualMode" class="arthas-manual-row">
+      <span class="muted">手动输入版本号</span>
+      <input
+        id="arthas-version-manual"
+        class="inp arthas-manual-input mono"
+        v-model="manualVersion"
+        placeholder="3.7.3"
+        @keyup.enter="applyManualVersion"
+      />
+      <button class="btn" type="button" @click="applyManualVersion">用它</button>
     </div>
 
     <div class="between arthas-proxy-row">
@@ -191,12 +258,20 @@ onMounted(() => {
   text-align: right;
 }
 
-/* 版本是可手填的输入框，官方版本在 datalist 里：给个与 .select 一样的下拉箭头 */
-#arthas-version {
-  padding-right: 24px;
-  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%2357606a'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 8px center;
+/* 版本下拉与镜像下拉都是原生 <select class="inp">：箭头由全局样式统一画，
+   这里不要再画一个——两个箭头叠在一起，右侧的原生指示器还会盖住点击。 */
+
+/* 手填版本号那一行：标签、输入框、按钮紧凑排在一起 */
+.arthas-manual-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.arthas-manual-input {
+  width: 140px;
+  flex: 0 0 140px;
 }
 
 /* 代理地址固定宽度，右边的说明文字才能占满剩余空间 */

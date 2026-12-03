@@ -1,17 +1,14 @@
 /**
- * @file 下载区的测试：版本列表的过滤排序、下载参数、hr:download 进度事件、错误提示、进行中状态常驻
+ * @file 下载区的测试：版本下拉的选项、下载参数、错误提示
  *
  * 只测下载区组件本身：版本下拉的数据来自官方版本接口（过滤排序在 core/arthas-versions），
- * 进度由 preload 经 hr:download 事件推送（stage 为 download）。
- * 是否在下载、进度放在模块级状态里（arthas-page-state.ts），所以切走页签再回来还在（评审问题 M14）。
+ * 进度事件与「下载中切走页签」的用例在 arthas-download-progress.test.ts。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import ArthasDownloadSection from '../../../src/components/arthas/ArthasDownloadSection.vue';
 import { resetArthasPageState, useArthasPageState } from '../../../src/components/arthas/arthas-page-state';
 import type { HostServices } from '../../../src/types/host';
-import type { DownloadEvent } from '../../../src/types/run';
-import { deferred } from '../../helpers';
 
 /** 假宿主的服务能力 */
 interface ServicesMock {
@@ -33,27 +30,6 @@ const mountSection = async (): Promise<VueWrapper> => {
   return wrapper;
 };
 
-/**
- * 推一条 hr:download 进度事件（与 preload 的 event-bridge 同形）
- * @param detail - 事件内容
- */
-const emitDownload = (detail: DownloadEvent): void => {
-  document.dispatchEvent(new CustomEvent<DownloadEvent>('hr:download', { detail }));
-};
-
-/** 构造一条本机下载的进度事件 */
-const downloadProgress = (received: number, total: number, done: boolean): DownloadEvent => ({
-  version: '3.7.3',
-  received,
-  total,
-  done,
-  error: null,
-  stage: 'download',
-  serverId: null,
-  serverName: null,
-  mirror: 'aliyun',
-});
-
 beforeEach(() => {
   resetArthasPageState();
   services = {
@@ -67,16 +43,6 @@ afterEach(() => {
   resetArthasPageState();
 });
 
-/** 下载的结果：成功带路径，失败带原因 */
-type DownloadOutcome = { ok: true; path: string; error: null } | { ok: false; path: ''; error: string };
-
-/** 让下载一直挂着，直到测试手动结束它 */
-const holdDownload = (): { readonly finish: (outcome: DownloadOutcome) => void } => {
-  const pending = deferred<DownloadOutcome>();
-  services.downloadArthas.mockReturnValue(pending.promise);
-  return { finish: pending.resolve };
-};
-
 describe('下载区的版本列表', () => {
   it('过滤掉非 x.y.z 的，并从新到旧排', async () => {
     services.listArthasVersions.mockResolvedValue({
@@ -86,8 +52,14 @@ describe('下载区的版本列表', () => {
     });
     const wrapper = await mountSection();
 
-    const options = wrapper.findAll('#arthas-version-options option');
-    expect(options.map((item) => item.attributes('value'))).toEqual(['4.3.6', '4.3.5', '3.7.3']);
+    const options = wrapper.findAll('#arthas-version option');
+    // 最后一项是「手动输入版本号…」，不属于官方版本列表
+    expect(options.slice(0, -1).map((item) => item.attributes('value'))).toEqual([
+      '4.3.6',
+      '4.3.5',
+      '3.7.3',
+    ]);
+    expect(options[options.length - 1]?.text()).toBe('手动输入版本号…');
     wrapper.unmount();
   });
 
@@ -108,7 +80,7 @@ describe('下载区的版本列表', () => {
     await flushPromises();
 
     // 不能自己取「列表里最大的一个」：那可能是另一个大版本的包（3.x 的 boot 只认 3.x 的库）
-    expect((wrapper.find('#arthas-version').element as HTMLInputElement).value).toBe('');
+    expect((wrapper.find('#arthas-version').element as HTMLSelectElement).value).toBe('');
     wrapper.unmount();
   });
 
@@ -118,7 +90,7 @@ describe('下载区的版本列表', () => {
     });
     await flushPromises();
 
-    expect((wrapper.find('#arthas-version').element as HTMLInputElement).value).toBe('3.6.0');
+    expect((wrapper.find('#arthas-version').element as HTMLSelectElement).value).toBe('3.6.0');
     wrapper.unmount();
   });
 
@@ -133,19 +105,48 @@ describe('下载区的版本列表', () => {
     expect(emitted?.[0][0]).toEqual(['4.3.6', '3.7.3']);
     wrapper.unmount();
   });
+
+  it('当前版本不在官方列表里时（用户手填过），下拉里要有它，否则框会显示成空白', async () => {
+    services.listArthasVersions.mockResolvedValue({ ok: true, versions: ['4.3.6', '3.7.3'], error: null });
+    const wrapper = await mountSection();
+
+    // 先手填一个官方列表里没有的版本
+    await wrapper.find('#arthas-version').setValue('__manual__');
+    await wrapper.find('#arthas-version-manual').setValue('3.7.9');
+    await wrapper.find('.arthas-manual-row .btn').trigger('click');
+    await flushPromises();
+
+    const options = wrapper.findAll('#arthas-version option').map((item) => item.attributes('value'));
+    expect(options).toContain('3.7.9');
+    expect((wrapper.find('#arthas-version').element as HTMLSelectElement).value).toBe('3.7.9');
+    wrapper.unmount();
+  });
 });
 
 describe('下载区的下载动作', () => {
   it('把版本、镜像与代理传给宿主', async () => {
     const wrapper = await mountSection();
 
-    await wrapper.find('#arthas-version').setValue('3.7.2');
+    // 版本下拉里没有 3.7.2，走手填那条路
+    await wrapper.find('#arthas-version').setValue('__manual__');
+    await wrapper.find('#arthas-version-manual').setValue('3.7.2');
     await wrapper.find('#arthas-mirror').setValue('center');
     await wrapper.find('#arthas-use-proxy').setValue(false);
     await wrapper.find('#arthas-download').trigger('click');
     await flushPromises();
 
     expect(services.downloadArthas).toHaveBeenCalledWith('3.7.2', 'center', null);
+    wrapper.unmount();
+  });
+
+  it('从下拉里选一个官方版本时，选中的就是下载的版本', async () => {
+    const wrapper = await mountSection();
+
+    await wrapper.find('#arthas-version').setValue('3.7.3');
+    await wrapper.find('#arthas-download').trigger('click');
+    await flushPromises();
+
+    expect(services.downloadArthas).toHaveBeenCalledWith('3.7.3', 'aliyun', 'http://127.0.0.1:7890');
     wrapper.unmount();
   });
 
@@ -161,10 +162,37 @@ describe('下载区的下载动作', () => {
     wrapper.unmount();
   });
 
+  it('手填的版本号点下载时生效', async () => {
+    const wrapper = await mountSection();
+
+    // 下拉里选「手动输入版本号…」，再填一个官方列表里没有的版本
+    await wrapper.find('#arthas-version').setValue('__manual__');
+    await wrapper.find('#arthas-version-manual').setValue('3.6.1');
+    await wrapper.find('#arthas-download').trigger('click');
+    await flushPromises();
+
+    expect(services.downloadArthas).toHaveBeenCalledWith('3.6.1', 'aliyun', 'http://127.0.0.1:7890');
+    wrapper.unmount();
+  });
+
+  it('手填的版本号格式不对时不下载，页面上给出原因', async () => {
+    const wrapper = await mountSection();
+
+    await wrapper.find('#arthas-version').setValue('__manual__');
+    await wrapper.find('#arthas-version-manual').setValue('3.7');
+    await wrapper.find('#arthas-download').trigger('click');
+    await flushPromises();
+
+    expect(services.downloadArthas).not.toHaveBeenCalled();
+    expect(wrapper.text()).toContain('版本号格式不对');
+    wrapper.unmount();
+  });
+
   it('版本号不是 x.y.z 时不下载，页面上给出原因', async () => {
     const wrapper = await mountSection();
 
-    await wrapper.find('#arthas-version').setValue('3.7');
+    await wrapper.find('#arthas-version').setValue('__manual__');
+    await wrapper.find('#arthas-version-manual').setValue('3.7');
     await wrapper.find('#arthas-download').trigger('click');
     await flushPromises();
 
@@ -207,83 +235,6 @@ describe('下载区的下载动作', () => {
 
     expect(useArthasPageState().download.completedCount.value).toBe(0);
     expect(useArthasPageState().download.error.value).toBe('镜像全部失败');
-    wrapper.unmount();
-  });
-});
-
-describe('下载进行中切走页签', () => {
-  it('下载区卸载再挂载：按钮仍是「下载中…」、进度条还在', async () => {
-    const pending = holdDownload();
-    const wrapper = await mountSection();
-    await wrapper.find('#arthas-version').setValue('3.7.3');
-    await wrapper.find('#arthas-download').trigger('click');
-    emitDownload(downloadProgress(9.45 * 1024 * 1024, 18.9 * 1024 * 1024, false));
-    await flushPromises();
-    expect(wrapper.find('#arthas-download').text()).toBe('下载中…');
-
-    // 切到别的页签：下载区被卸载，宿主那边的下载还在跑，又推进了一截
-    wrapper.unmount();
-    emitDownload(downloadProgress(14.2 * 1024 * 1024, 18.9 * 1024 * 1024, false));
-
-    const again = await mountSection();
-    expect(again.find('#arthas-download').text()).toBe('下载中…');
-    expect(again.find('#arthas-download').attributes('disabled')).toBeDefined();
-    expect(again.find('.progress-line').text()).toContain('75%');
-    pending.finish({ ok: true, path: '/tmp/arthas.zip', error: null });
-    await flushPromises();
-    again.unmount();
-  });
-
-  it('下载区卸载后下载才结束：结果照样落定，回到页面能看到失败原因', async () => {
-    const pending = holdDownload();
-    const wrapper = await mountSection();
-    await wrapper.find('#arthas-version').setValue('3.7.3');
-    await wrapper.find('#arthas-download').trigger('click');
-    wrapper.unmount();
-
-    pending.finish({ ok: false, path: '', error: '镜像全部失败' });
-    await flushPromises();
-
-    const again = await mountSection();
-    expect(again.find('#arthas-download').text()).toBe('下载');
-    expect(again.text()).toContain('镜像全部失败');
-    expect(useArthasPageState().download.completedCount.value).toBe(0);
-    again.unmount();
-  });
-});
-
-describe('下载区的进度', () => {
-  it('hr:download 事件推进进度条', async () => {
-    const wrapper = await mountSection();
-    expect(wrapper.find('.progress-line').exists()).toBe(false);
-
-    emitDownload(downloadProgress(11.7 * 1024 * 1024, 18.9 * 1024 * 1024, false));
-    await flushPromises();
-
-    const line = wrapper.find('.progress-line');
-    expect(line.exists()).toBe(true);
-    expect(line.text()).toContain('62%');
-    expect(line.text()).toContain('11.7 / 18.9 MB');
-    wrapper.unmount();
-  });
-
-  it('推送阶段的事件不影响本机下载的进度', async () => {
-    const wrapper = await mountSection();
-
-    emitDownload({
-      version: '3.7.3',
-      received: 100,
-      total: 200,
-      done: false,
-      error: null,
-      stage: 'push',
-      serverId: 'srv-1',
-      serverName: '192.168.1.101',
-      mirror: null,
-    });
-    await flushPromises();
-
-    expect(wrapper.find('.progress-line').exists()).toBe(false);
     wrapper.unmount();
   });
 });

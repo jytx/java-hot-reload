@@ -1,5 +1,5 @@
 /**
- * @file Arthas 版本号处理的测试：只认 x.y.z、语义版本排序、按 boot jar 大版本选默认版本
+ * @file Arthas 版本号处理的测试：只认 x.y.z、语义版本排序、按 boot jar 大版本选默认版本、下拉选项组装
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -11,6 +11,7 @@ import {
   pickDefaultVersion,
   pickLatestForMajor,
   sortVersions,
+  versionOptionsOf,
 } from '../../src/core/arthas-versions';
 
 describe('isValidVersion', () => {
@@ -141,5 +142,27 @@ describe('pickDefaultVersion', () => {
 
   it('已装版本里混进非 x.y.z 的会被忽略', () => {
     expect(pickDefaultVersion(['latest', '3.7.3'], [], 3)).toBe('3.7.3');
+  });
+});
+
+describe('versionOptionsOf', () => {
+  it('官方版本过滤排序后就是下拉的选项', () => {
+    expect(versionOptionsOf(['3.7.3', '4.3.6', 'master', '4.3.5'], '')).toEqual([
+      '4.3.6',
+      '4.3.5',
+      '3.7.3',
+    ]);
+  });
+
+  it('当前版本不在官方列表里时补到最前面：原生 select 找不到 option 就显示空白', () => {
+    expect(versionOptionsOf(['4.3.6', '3.7.3'], '3.6.0')).toEqual(['3.6.0', '4.3.6', '3.7.3']);
+  });
+
+  it('当前版本已经在官方列表里时不重复添加', () => {
+    expect(versionOptionsOf(['4.3.6', '3.7.3'], '3.7.3')).toEqual(['4.3.6', '3.7.3']);
+  });
+
+  it('没有当前版本时只给官方列表', () => {
+    expect(versionOptionsOf(['3.7.3'], '  ')).toEqual(['3.7.3']);
   });
 });

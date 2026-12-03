@@ -92,6 +92,23 @@ export const normalizeVersions = (versions: readonly string[], order: VersionOrd
   sortVersions(filterVersions(versions), order);
 
 /**
+ * 版本下拉的选项：官方版本列表（从新到旧），并把「当前生效的版本」补进去。
+ *
+ * 当前版本可能不在官方列表里——用户手填过，或者服务器上装的是个列表里没有的版本。
+ * 原生 <select> 的 value 找不到对应的 option 时显示空白，所以要把当前版本补进选项，
+ * 否则用户会看到框是空的、以为版本丢了。
+ * @param versions - 官方版本列表
+ * @param current - 当前生效的版本；空串表示还没有
+ * @returns 下拉的选项（不含「手动输入」那一项，那是界面自己加的）
+ */
+export const versionOptionsOf = (versions: readonly string[], current: string): string[] => {
+  const options = normalizeVersions(versions, 'desc');
+  const value = current.trim();
+  if (value === '' || options.includes(value)) return options;
+  return [value, ...options];
+};
+
+/**
  * 取某个大版本下的最高版本
  * @param versions - 候选版本列表
  * @param major - 大版本号（3 表示只取 3.x）
