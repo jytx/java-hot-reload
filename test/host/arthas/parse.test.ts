@@ -13,7 +13,7 @@ import {
   parseAttachSkipPort,
   parseBootVersion,
   parseClassLoaderHashes,
-  parseJadFailure,
+  parseDumpFailure,
   parsePortConflict,
   parseRetransformResult,
   parseScResult,
@@ -50,12 +50,15 @@ describe('extractCommandOutput', () => {
     expect(output).toBe('retransform success, size: 1, classes:\ndemo.MathGame');
   });
 
-  it('jad --source-only：整段反编译源码原样取出', () => {
-    const output = extractCommandOutput(sample('09-jad-source-only-raw.txt'));
+  it('dump：落盘结果表原样取出；类未被加载时命令输出是空串（失败提示打在 Affect 行之后）', () => {
+    const output = extractCommandOutput(sample('10-dump-success-raw.txt'));
     expect(output).not.toBeNull();
-    expect(output).toContain('public class MathGame {');
-    expect(output).toContain('System.out.println("hotfix: picking number " + number);');
-    expect(output).not.toContain('[arthas@93015]$');
+    expect(output).toContain('HASHCODE  CLASSLOADER');
+    // LOCATION 一列被终端宽度折成多行（KitchenSink.class 被拆成 KitchenSink.cla + ss），所以落盘路径不解析它
+    expect(output).toContain('hr-dump/');
+    expect(output).not.toContain('Affect(row-cnt:');
+    expect(output).not.toContain('[arthas@60525]$');
+    expect(extractCommandOutput(sample('11-dump-no-class-raw.txt'))).toBe('');
   });
 
   it('没有回显行（arthas-boot 自己就失败了）时返回 null', () => {
@@ -76,27 +79,30 @@ describe('extractCommandOutput', () => {
   });
 });
 
-describe('parseJadFailure', () => {
-  it('jad 的四种失败提示都认得，原样给出原因', () => {
-    expect(parseJadFailure('jad: fail to decompile class:demo.A, please check $HOME/logs/arthas/arthas.log for more details.')).toContain(
-      'fail to decompile class:demo.A',
-    );
-    expect(parseJadFailure('No class found for:demo.A')).toBe('No class found for:demo.A');
-    expect(parseJadFailure('processing error')).toBe('processing error');
-    expect(parseJadFailure(' Found more than one class for:demo.A, Please use jad -c <hashcode> <pattern>')).toContain(
-      'more than one class',
-    );
+describe('parseDumpFailure', () => {
+  it('dump 成功时没有失败提示', () => {
+    expect(parseDumpFailure(sample('10-dump-success-raw.txt'))).toBeNull();
   });
 
-  it('只打出一个 null 或 unknown 时不算源码', () => {
-    expect(parseJadFailure('null')).toContain('没有反编译出源码');
-    expect(parseJadFailure(' unknown\n')).toContain('没有反编译出源码');
-    expect(parseJadFailure('   ')).toContain('没有输出任何内容');
+  it('类未被加载：失败提示在 Affect 行之后，从完整输出里找得到', () => {
+    expect(parseDumpFailure(sample('11-dump-no-class-raw.txt'))).toBe('No class found for: demo3.NotExist');
   });
 
-  it('正常源码不是失败提示：源码里出现 processing error 之类的词也不误判', () => {
-    expect(parseJadFailure('public class A {\n    // processing error handling\n}\n')).toBeNull();
-    expect(parseJadFailure(sample('09-jad-source-only-raw.txt').split('\n').slice(1).join('\n'))).toBeNull();
+  it('落盘失败、匹配到太多类、处理出错、落盘目录不是目录都认得', () => {
+    // 提示文案取自 Arthas 3.7.2 与 4.3.6 的 DumpClassCommand（两版一致）
+    const bootOutput = (notice: string): string =>
+      `[arthas@93015]$ dump -c 70dea4e -d /tmp/hr-dump demo.A | plaintext\nAffect(row-cnt:0) cost in 1 ms.\n${notice}\n[arthas@93015]$ \n`;
+    expect(parseDumpFailure(bootOutput('dump: fail to dump classes: [class demo.A]'))).toContain('fail to dump classes');
+    expect(parseDumpFailure(bootOutput('Found more than 50 class for: demo.A, Please Try to specify the classloader'))).toContain('more than 50 class');
+    expect(parseDumpFailure(bootOutput('processing error'))).toBe('processing error');
+    const notDirectory =
+      '[arthas@93015]$ dump -c 70dea4e -d /tmp/x demo.A | plaintext\n/tmp/x :is not a directory, please check it\n[arthas@93015]$ \n';
+    expect(parseDumpFailure(notDirectory)).toBe('/tmp/x :is not a directory, please check it');
+  });
+
+  it('正常输出不误判：其它命令的输出里出现 processing error 之类的词也不算 dump 失败', () => {
+    expect(parseDumpFailure(sample('01-sc-d-raw.txt'))).toBeNull();
+    expect(parseDumpFailure(sample('10-dump-success-raw.txt').split('\n').slice(1).join('\n'))).toBeNull();
   });
 });
 

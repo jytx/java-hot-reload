@@ -29,10 +29,10 @@ export interface FakeBuildOptions {
    */
   classpathOutput?: string;
   /**
-   * javac 时写出的 class 文件：包路径与主版本号（输出目录取 javac 命令里的 -d）。
+   * javac 时写出的 class 文件：类全名与主版本号（输出目录取 javac 命令里的 -d）。
    * 不给就当作 javac 什么都没编出来（收集产物时会找不到主 class）。
    */
-  javacClass?: { packagePath: string; majorVersion: number };
+  javacClasses?: readonly { className: string; majorVersion: number }[];
   /**
    * javac 的退出码；不给就用 exitCode。
    * 回退用例要用它：javac 失败、mvn 成功，两者退出码不同。
@@ -95,12 +95,16 @@ const installFakeBuild = (): FakeBuildState => {
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, state.options.classpathOutput);
     }
-    // javac：按 -d 写出 class 文件（输出目录取命令里的真实值）
+    // javac：按 -d 写出 class 文件（输出目录取命令里的真实值），每个类按包路径放
     const outputIndex = args.indexOf('-d');
-    if (outputIndex >= 0 && state.options.javacClass !== undefined) {
-      const dir = join(args[outputIndex + 1] ?? '', state.options.javacClass.packagePath);
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, 'A.class'), classHeaderOf(state.options.javacClass.majorVersion));
+    if (outputIndex >= 0 && state.options.javacClasses !== undefined) {
+      for (const built of state.options.javacClasses) {
+        const packagePath = built.className.split('.').slice(0, -1).join('/');
+        const simpleName = /** @type {string} */ (built.className.split('.').pop());
+        const dir = join(args[outputIndex + 1] ?? '', packagePath);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, `${simpleName}.class`), classHeaderOf(built.majorVersion));
+      }
     }
     void command;
   };

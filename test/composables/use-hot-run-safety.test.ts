@@ -54,6 +54,7 @@ const preparedWithDiff = (buildId: string): PrepareResult => ({
   buildId,
   diffs: [
     {
+      className: 'com.example.demo.order.service.SaleOrderService',
       serverId: 's1',
       serverName: '192.168.1.101',
       pid: 31012,
@@ -102,7 +103,8 @@ describe('生产确认快照与执行互斥', () => {
     await hot.submit(other);
     await hot.reprobe();
     hot.toggleNode('s1', 31012);
-    expect(hot.filePath.value).toBe(SAMPLE);
+    // 编译期间换文件被拒：文件列表还是原来那一个
+    expect(hot.files.value.map((file) => file.path)).toEqual([SAMPLE]);
     expect(host.probe).toHaveBeenCalledTimes(1);
     expect(hot.nodes.value[0]?.selected).toBe(true);
     await vi.waitFor(() => expect(host.prepare).toHaveBeenCalledTimes(1));

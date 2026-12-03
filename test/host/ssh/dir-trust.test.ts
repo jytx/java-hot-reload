@@ -3,7 +3,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { dirTrustErrorOf, DIR_STAT_FORMAT } from '../../../public/host/ssh/dir-trust.js';
-import { assertTrustedDir } from '../../../public/host/ssh/upload.js';
+import { assertTrustedDir } from '../../../public/host/ssh/remote-dir.js';
 import { makeStream } from './ssh-test-helpers';
 
 /** 造一个只对 stat 命令给出应答的假 client */

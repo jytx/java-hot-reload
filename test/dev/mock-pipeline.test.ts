@@ -25,16 +25,16 @@ const testServers = [
   makeServer({ id: MOCK_SERVER_IDS.test2, name: '192.168.1.102' }),
 ];
 
-/** 构造准备请求：生产节点（需要取差异的）由调用方给出 */
+/** 构造准备请求（只热更 SaleOrderService 一个类；多个类的用例在 mock-pipeline-multi-class.test.ts）：生产节点（需要取差异的）由调用方给出 */
 const makeRequest = (previewNodes: readonly TargetProcess[], servers = testServers): PrepareRequest => {
   buildSeq += 1;
   return {
     buildId: `build-${buildSeq}`,
-  targetJavaMajorVersion: 8,
+    targetJavaMajorVersion: 8,
     project: makeProject({}),
     module: makeModule({ serverIds: servers.map((server) => server.id) }),
-    javaFile: MOCK_JAVA_FILE,
-    className: CLASS_NAME,
+    javaFiles: [MOCK_JAVA_FILE],
+    classNames: [CLASS_NAME],
     servers,
     previewNodes: [...previewNodes],
   };
@@ -82,12 +82,11 @@ describe('prepare', () => {
     const pipeline = createMockPipeline(DEFAULT_MOCK_OPTIONS);
     const result = await settleWith(pipeline.prepare(makeRequest([])), 200, 10);
 
-    expect(result.className).toBe(CLASS_NAME);
     expect(result.majorVersion).toBe(52);
-    expect(result.classFiles.map((file) => file.name)).toEqual([
-      'SaleOrderService.class',
-      'SaleOrderService$1.class',
-      'SaleOrderService$Query.class',
+    expect(result.classFiles.map((file) => [file.className, file.name])).toEqual([
+      [CLASS_NAME, 'SaleOrderService.class'],
+      [CLASS_NAME, 'SaleOrderService$1.class'],
+      [CLASS_NAME, 'SaleOrderService$Query.class'],
     ]);
     expect(result.classFiles[0].path).toContain('/demo-order/target/classes/com/example/demo/order/service/');
     expect(Object.keys(result.remoteDirs).sort()).toEqual([MOCK_SERVER_IDS.test1, MOCK_SERVER_IDS.test2]);
@@ -120,8 +119,8 @@ describe('prepare', () => {
 
     expect(result.diffs).toHaveLength(2);
     expect(result.diffs[0]).toMatchObject({ serverId: prodA.id, serverName: '192.168.1.103', pid: 7001, ok: true, error: null });
-    expect(result.diffs[0].oldSource).toBe(readFixture('old-from-jad.txt'));
-    expect(result.diffs[0].newSource).toBe(readFixture('new-from-HrDecompile.txt'));
+    expect(result.diffs[0].oldSource).toBe(readFixture('current-source.txt'));
+    expect(result.diffs[0].newSource).toBe(readFixture('local-source.txt'));
     expect(result.diffs[1]).toMatchObject({ serverId: prodB.id, serverName: '192.168.1.104', ok: false, oldSource: '', newSource: '' });
     expect(result.diffs[1].error).not.toBeNull();
     // 失败不阻断：prepare 照常完成，并留下 error 级日志
@@ -205,7 +204,7 @@ describe('execute', () => {
       expect(event.buildId).toBe(prepared.buildId);
     }
     const texts = collector.events.log.map((event) => event.line.text);
-    expect(texts).toContain('[192.168.1.101] PID 31012  sc -d → classLoaderHash 18b4aac2');
+    expect(texts).toContain(`[192.168.1.101] PID 31012  ${CLASS_NAME} sc -d → classLoaderHash 18b4aac2`);
   });
 
   it('fail 场景：PID 8902 的节点失败即停，其后的节点置为未执行', async () => {
@@ -281,8 +280,8 @@ describe('cancelRun 在编译期间', () => {
     if (uploadLog === undefined) throw new Error('推进 100 步后上传还没开始');
     pipeline.cancelRun(uploadLog.buildId);
     await expect(settleWith(preparing, 400, 10)).rejects.toThrow(CANCELLED_MESSAGE);
-    // 上传之后的「产物 N 个 class」那行没有推送：确实在上传做完时就停了
-    expect(collector.events.log.some((event) => event.line.text.includes('产物'))).toBe(false);
+    // 上传之后的「N 个类共 N 个 class」那行没有推送：确实在上传做完时就停了
+    expect(collector.events.log.some((event) => event.line.text.includes('个 class，主版本号'))).toBe(false);
   });
 
   it('prepare 以「已取消」拒绝，之后该批次不能执行', async () => {

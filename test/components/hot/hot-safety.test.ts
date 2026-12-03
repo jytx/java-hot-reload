@@ -1,39 +1,19 @@
 /**
- * @file 热更新页纯规则的安全回归：未知 JVM 版本、boot jar、失败结果与全跳过文案
+ * @file 热更新页的安全回归：未知 JVM 版本、失败结果条与全跳过文案
+ *
+ * 跨模块按主题组织的回归：执行前检查的规则在 src/composables/hot/run-preflight.ts，
+ * 结果汇总与文案在 src/components/hot/ 下。
  */
 import { describe, expect, it } from 'vitest';
-import {
-  failedRun,
-  preflightReasonOf,
-  targetJavaMajorOf,
-  type HotNode,
-  type ServerProbe,
-} from '../../../src/components/hot/hot-rules';
+import { preflightReasonOf, targetJavaMajorOf } from '../../../src/composables/hot/run-preflight';
+import { failedRun, type HotNode, type ServerProbe } from '../../../src/components/hot/hot-rules';
 import { formatResultText, resultToneOf, serverStateOf } from '../../../src/components/hot/hot-format';
-import { makeServer, makeTargetProcess } from '../../helpers';
+import { makeHotNode, makeServer, makeServerProbe, makeTargetProcess } from '../../helpers';
 
-const nodeOf = (serverId: string): HotNode => ({
-  target: makeTargetProcess({ serverId }),
-  selected: true,
-  status: 'pending',
-  classLoaderHash: null,
-  message: '',
-});
+const nodeOf = (serverId: string): HotNode => makeHotNode({ target: makeTargetProcess({ serverId }) });
 
-const probeOf = (serverId: string, javaVersion: string | null): ServerProbe => ({
-  serverId,
-  status: 'ok',
-  error: null,
-  env: {
-    javaVersion,
-    arthasVersions: ['3.7.3'],
-    bootJarExists: true,
-    bootJarMajorVersion: 3,
-    hasUnzip: true,
-    hasJar: true,
-  },
-  processes: [],
-});
+const probeOf = (serverId: string, javaVersion: string | null): ServerProbe =>
+  makeServerProbe({ serverId, env: { ...makeServerProbe({}).env!, javaVersion } });
 
 describe('目标 JVM 版本未知时的保守处理', () => {
   it('任一选中服务器取不到版本号时返回 null，不排除未知服务器', () => {

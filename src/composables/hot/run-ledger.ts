@@ -36,7 +36,8 @@ export const createLedgerWriter = (state: HotState, pushLog: LogPusher): LedgerW
     projectId: project.id,
     projectName: project.name,
     moduleDir: module.moduleDir,
-    className: state.target.value.className,
+    // 以执行那一刻页面上的文件列表为准：一次热更多个文件时一条记录里有多个类
+    classNames: state.files.value.map((file) => file.className),
     classFiles: state.classFiles.value.map((item) => item.name),
     nodes: [...nodeResults],
     durationMs,

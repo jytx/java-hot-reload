@@ -8,6 +8,7 @@ import { createEmptyServer, createEmptyProject, createEmptyModule } from '../src
 import type { ProbeProcess } from '../src/types/probe';
 import type { TargetProcess, NodeResult, PrepareRequest } from '../src/types/run';
 import type { HostApi } from '../src/types/host';
+import type { HotNode, ServerProbe } from '../src/components/hot/hot-rules';
 
 /** 可手动结束的 Promise，用来在编译上传、节点替换、下载这类异步流程的中途插入操作 */
 export interface Deferred<T> {
@@ -90,6 +91,33 @@ export const makeNodeResult = (overrides: Partial<NodeResult>): NodeResult => ({
   ...overrides,
 });
 
+/** 构造热更新页的一个节点：默认已勾选、待执行 */
+export const makeHotNode = (overrides: Partial<HotNode>): HotNode => ({
+  target: makeTargetProcess({}),
+  selected: true,
+  status: 'pending',
+  classLoaderHash: null,
+  message: '',
+  ...overrides,
+});
+
+/** 构造一台服务器探测成功的结果：Java 8、装了 Arthas 3.7.3、boot jar 在 */
+export const makeServerProbe = (overrides: Partial<ServerProbe>): ServerProbe => ({
+  serverId: 's1',
+  status: 'ok',
+  error: null,
+  env: {
+    javaVersion: '1.8.0_332',
+    arthasVersions: ['3.7.3'],
+    bootJarExists: true,
+    bootJarMajorVersion: 3,
+    hasUnzip: true,
+    hasJar: true,
+  },
+  processes: [],
+  ...overrides,
+});
+
 /** 构造一条台账记录 */
 export const makeLedgerRecord = (overrides: Partial<LedgerRecord>): LedgerRecord => ({
   id: 'ledger-1',
@@ -97,7 +125,7 @@ export const makeLedgerRecord = (overrides: Partial<LedgerRecord>): LedgerRecord
   projectId: 'p1',
   projectName: 'DemoProject',
   moduleDir: 'demo-order',
-  className: 'com.example.demo.order.service.SaleOrderService',
+  classNames: ['com.example.demo.order.service.SaleOrderService'],
   classFiles: ['SaleOrderService.class', 'SaleOrderService$1.class'],
   nodes: [makeNodeResult({})],
   durationMs: 38000,
@@ -115,8 +143,8 @@ export const makePrepareRequest = (overrides: Partial<PrepareRequest> = {}): Pre
   targetJavaMajorVersion: 8,
   project: makeProject({}),
   module: makeModule({}),
-  javaFile: '/Users/dev/code/demo-project/demo-order/src/main/java/com/x/B.java',
-  className: 'com.x.B',
+  javaFiles: ['/Users/dev/code/demo-project/demo-order/src/main/java/com/x/B.java'],
+  classNames: ['com.x.B'],
   servers: [makeServer({})],
   previewNodes: [],
   ...overrides,

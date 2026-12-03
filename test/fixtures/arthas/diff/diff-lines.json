@@ -1,57 +1,52 @@
 [
   {
-    "value": "/*\n * Decompiled with CFR.\n */\npackage demo;\n\nimport java.util.ArrayList;\nimport java.util.List;\nimport java.util.Random;\nimport java.util.concurrent.TimeUnit;\n\npublic class MathGame {\n    private static Random random = new Random();\n    private int illegalArgumentCount = 0;\n\n",
+    "value": "/*\n * Decompiled with CFR.\n * \n * Could not load the following classes:\n *  demo3.KitchenSink$1\n */\npackage demo3;\n\nimport demo3.KitchenSink;\nimport java.util.ArrayList;\nimport java.util.Collections;\nimport java.util.HashMap;\nimport java.util.List;\nimport java.util.Map;\nimport java.util.function.Supplier;\n\npublic class KitchenSink<T extends Number> {\n    public static final String CONST = \"constant\";\n    private static int counter;\n    private final List<String> names = new ArrayList<String>();\n    private final Map<String, List<Integer>> index = new HashMap<String, List<Integer>>();\n    protected T number;\n    private volatile boolean flag;\n",
     "added": false,
     "removed": false
   },
   {
-    "value": "    public List<Integer> primeFactors(int number) {\n        if (number < 2) {\n            ++this.illegalArgumentCount;\n            throw new IllegalArgumentException(\"number is: \" + number + \", need >= 2\");\n        }\n        ArrayList<Integer> result = new ArrayList<Integer>();\n        int i = 2;\n        while (i <= number) {\n            if (number % i == 0) {\n                result.add(i);\n                number /= i;\n                i = 2;\n                continue;\n            }\n            ++i;\n        }\n        return result;\n    }\n\n",
-    "added": false,
-    "removed": true
-  },
-  {
-    "value": "    public static void main(String[] args) throws InterruptedException {\n        MathGame game = new MathGame();\n        while (true) {\n            game.run();\n",
-    "added": false,
-    "removed": false
-  },
-  {
-    "value": "            TimeUnit.SECONDS.sleep(1L);\n",
-    "added": false,
-    "removed": true
-  },
-  {
-    "value": "            TimeUnit.SECONDS.sleep(2L);\n",
+    "value": "    private int extra;\n",
     "added": true,
     "removed": false
   },
   {
-    "value": "        }\n    }\n\n    public void run() throws InterruptedException {\n        try {\n            int number = random.nextInt() / 10000;\n",
+    "value": "    private static final Supplier<KitchenSink<Integer>> FACTORY;\n\n    static {\n        FACTORY = () -> new KitchenSink<Integer>(1);\n        counter = 7;\n    }\n\n    public KitchenSink(T number) {\n        this.number = number;\n    }\n\n    static /* synthetic */ List access$000(KitchenSink x0) {\n        return x0.names;\n    }\n\n    /*\n     * WARNING - Removed try catching itself - possible behaviour change.\n     */\n    public int compute(int x) throws IllegalStateException {\n        int total = 0;\n        block9: for (int i = 0; i < x; ++i) {\n            if (i % 2 == 0) continue;\n            switch (i % 3) {\n                case 0: {\n                    total += i;\n                    continue block9;\n                }\n                case 1: {\n                    total -= i;\n                    continue block9;\n                }\n                default: {\n                    total ^= i;\n                }\n            }\n        }\n        try {\n            total /= x - x;\n        }\n        catch (ArithmeticException e) {\n",
     "added": false,
     "removed": false
   },
   {
-    "value": "            System.out.println(\"hotfix: picking number \" + number);\n",
-    "added": true,
-    "removed": false
-  },
-  {
-    "value": "            List<Integer> primeFactors = this.primeFactors(number);\n            MathGame.print(number, primeFactors);\n        }\n        catch (Exception e) {\n            System.out.println(String.format(\"illegalArgumentCount:%3d, \", this.illegalArgumentCount) + e.getMessage());\n        }\n    }\n\n    public static void print(int number, List<Integer> primeFactors) {\n        StringBuffer sb = new StringBuffer(number + \"=\");\n        for (int factor : primeFactors) {\n            sb.append(factor).append('*');\n        }\n        if (sb.charAt(sb.length() - 1) == '*') {\n            sb.deleteCharAt(sb.length() - 1);\n        }\n        System.out.println(sb);\n    }\n",
-    "added": false,
-    "removed": false
-  },
-  {
-    "value": "}\n",
+    "value": "            total = -1;\n",
     "added": false,
     "removed": true
   },
   {
-    "value": "\n",
+    "value": "            total = -2;\n",
+    "added": true,
+    "removed": false
+  },
+  {
+    "value": "        }\n        finally {\n            ++counter;\n        }\n        return total;\n    }\n\n    public List<String> copyNames() {\n        ArrayList<String> out = new ArrayList<String>();\n        for (String n : this.names) {\n            if (n == null || n.isEmpty()) continue;\n            out.add(n.toUpperCase());\n        }\n        return out;\n    }\n\n    public String describe() {\n        1 r = new /* Unavailable Anonymous Inner Class!! */;\n        r.run();\n        Supplier<String> s = () -> \"lambda:\" + this.names.size();\n        return s.get() + CONST;\n    }\n\n",
     "added": false,
     "removed": false
   },
   {
-    "value": "    public List<Integer> primeFactors(int number) {\n        if (number < 2) {\n            ++this.illegalArgumentCount;\n            throw new IllegalArgumentException(\"number is: \" + number + \", need >= 2\");\n        }\n        ArrayList<Integer> result = new ArrayList<Integer>();\n        int i = 2;\n        while (i <= number) {\n            if (number % i == 0) {\n                result.add(i);\n                number /= i;\n                i = 2;\n                continue;\n            }\n            ++i;\n        }\n        return result;\n    }\n}\n",
+    "value": "    public int doubled(int x) {\n        return x * 2;\n    }\n\n",
     "added": true,
+    "removed": false
+  },
+  {
+    "value": "    public static int getCounter() {\n        return counter;\n    }\n\n",
+    "added": false,
+    "removed": false
+  },
+  {
+    "value": "    @Deprecated\n    public void legacy() {\n    }\n\n",
+    "added": false,
+    "removed": true
+  },
+  {
+    "value": "    public <R extends CharSequence & Comparable<R>> R pick(R a, R b) {\n        return a.length() > b.length() ? a : b;\n    }\n\n    public synchronized List<String> sortedNames() {\n        ArrayList<String> copy = new ArrayList<String>(this.names);\n        Collections.sort(copy);\n        return copy;\n    }\n\n    public String toString() {\n        return \"KitchenSink{\" + this.number + \",\" + this.names + '}';\n    }\n}\n",
+    "added": false,
     "removed": false
   }
 ]

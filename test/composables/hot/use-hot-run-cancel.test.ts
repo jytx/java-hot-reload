@@ -80,7 +80,16 @@ describe('中止落宿主最后一次检查之后', () => {
       ...makePrepareResult(),
       buildId: request.buildId,
       diffs: [
-        { serverId: 's1', serverName: '192.168.1.101', pid: 31012, ok: true, error: null, oldSource: '旧\n', newSource: '新\n' },
+        {
+          className: 'com.example.demo.order.service.SaleOrderService',
+          serverId: 's1',
+          serverName: '192.168.1.101',
+          pid: 31012,
+          ok: true,
+          error: null,
+          oldSource: '旧\n',
+          newSource: '新\n',
+        },
       ],
     });
     await running;
@@ -104,7 +113,16 @@ describe('中止落宿主最后一次检查之后', () => {
       ...makePrepareResult(),
       buildId: request.buildId,
       diffs: [
-        { serverId: 's1', serverName: '192.168.1.101', pid: 31012, ok: true, error: null, oldSource: '旧\n', newSource: '新\n' },
+        {
+          className: 'com.example.demo.order.service.SaleOrderService',
+          serverId: 's1',
+          serverName: '192.168.1.101',
+          pid: 31012,
+          ok: true,
+          error: null,
+          oldSource: '旧\n',
+          newSource: '新\n',
+        },
       ],
     });
     await running;

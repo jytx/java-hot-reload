@@ -16,6 +16,14 @@ import type { ExecuteResult, PrepareResult, TargetProcess } from '../../src/type
 /** 工程根目录与示例文件 */
 export const ROOT = '/Users/dev/code/demo-project';
 export const SAMPLE = `${ROOT}/demo-order/src/main/java/com/example/demo/order/service/SaleOrderService.java`;
+/** 与 SAMPLE 同在 demo-order 模块的另一个文件（一次热更多个文件的用例用） */
+export const SAMPLE_2 = `${ROOT}/demo-order/src/main/java/com/example/demo/order/dao/OrderMapper.java`;
+/** 另一个模块（demo-base）下的文件：一次只能热更同一个模块，它不能与 SAMPLE 一起选 */
+export const SAMPLE_OTHER_MODULE = `${ROOT}/demo-base/src/main/java/com/example/base/menu/service/MenuService.java`;
+
+/** SAMPLE 与 SAMPLE_2 的类全名 */
+export const SAMPLE_CLASS = 'com.example.demo.order.service.SaleOrderService';
+export const SAMPLE_2_CLASS = 'com.example.demo.order.dao.OrderMapper';
 
 /** 服务器上探测到的进程：两个 demo 节点、一个 base 节点 */
 export const PROCESSES: ProbeProcess[] = [
@@ -48,13 +56,12 @@ export const projects: ProjectConfig[] = [
   }),
 ];
 
-/** prepare 的返回值（成功路径） */
+/** prepare 的返回值（成功路径）：SAMPLE 这一个类的产物 */
 export const makePrepareResult = (): PrepareResult => ({
   buildId: 'build-1',
-  className: 'com.example.demo.order.service.SaleOrderService',
   classFiles: [
-    { name: 'SaleOrderService.class', path: `${ROOT}/demo-order/target/classes/A.class`, size: 100 },
-    { name: 'SaleOrderService$1.class', path: `${ROOT}/demo-order/target/classes/A$1.class`, size: 50 },
+    { className: SAMPLE_CLASS, name: 'SaleOrderService.class', path: `${ROOT}/demo-order/target/classes/A.class`, size: 100 },
+    { className: SAMPLE_CLASS, name: 'SaleOrderService$1.class', path: `${ROOT}/demo-order/target/classes/A$1.class`, size: 50 },
   ],
   majorVersion: 52,
   remoteDirs: { s1: '/tmp/hotdeploy/SaleOrderService-202612021021-abc/' },

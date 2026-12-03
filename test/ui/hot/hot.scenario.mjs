@@ -22,7 +22,8 @@ export default [
   { kind: 'click', selector: '.dropzone .btn' },
   { kind: 'waitFor', selector: '.card.nodes .node', state: 'visible' },
   { kind: 'assert', selector: '.filename', text: 'SaleOrderService.java' },
-  { kind: 'assert', selector: '.kv', text: 'com.example.demo.order.service.SaleOrderService' },
+  // 类全名在文件行里（产物那一行要编译完才有）
+  { kind: 'assert', selector: '.file-row .file-class', text: 'com.example.demo.order.service.SaleOrderService' },
   { kind: 'assert', selector: '.kv', text: 'demo-order' },
   { kind: 'assert', selector: '.card.nodes .srv', text: '192.168.1.101' },
   { kind: 'assert', selector: '.card.nodes .node', text: 'PID 31012' },

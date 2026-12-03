@@ -2,15 +2,12 @@
  * @file 远端部署（CommonJS，preload 侧）：上传编译产物、给生产节点取差异
  *
  * 对应实施约定 §3.1 的第 4、5 步：
- * 4. 上传：各服务器并行。远端目录 <remoteWorkDir>/<类简名>-<yyyyMMddHHmmss>-<随机后缀>/，
- *    独占创建并校验属主；需要差异预览的服务器额外上传 HrDecompile.class。
+ * 4. 上传：各服务器并行。远端目录 <remoteWorkDir>/<前缀>-<yyyyMMddHHmmss>-<随机后缀>/，
+ *    独占创建并校验属主；产物按包路径放在目录下的子目录里（不同包的同名类不会互相覆盖）；
+ *    需要差异预览的服务器额外上传 HrDecompile.class。
  *    失败的服务器记入 failedServers，不阻断整批；全部失败才报错。
- * 5. 差异预览：对 previewNodes 逐个取差异，失败不阻断，记入该差异项的 error。
  *
- * 差异的两端都必须是反编译源码（约定 §5.6）：
- * - 「服务器当前版本」用 jad 取内存里正在运行的字节码反编译（包含此前热更过的结果）；
- * - 「本地新版本」用 HrDecompile 在远端单独起一个 JVM 反编译上传的新 class。
- * 两边走同一个反编译器，格式差异相互抵消，逐行 diff 只剩真实改动。
+ * 取差异（第 5 步）在同目录的 diff-preview.js。
  */
 
 const path = require('path');
@@ -23,19 +20,13 @@ const {
   shellQuote,
   effectiveUserOf,
 } = require('../ssh/exec-channel.js');
-const arthasRemote = require('./arthas-remote.js');
+const { remoteRelativePathOf } = require('./class-files.js');
 
 /** 独立反编译入口类的 class 文件（本插件随包分发，直接复制自实测样本） */
 const DECOMPILER_CLASS_PATH = path.join(__dirname, 'resources', 'HrDecompile.class');
 
 /** 上传的超时上限（毫秒） */
 const UPLOAD_TIMEOUT_MS = 120000;
-
-/** 单条 Arthas 命令的超时上限（毫秒） */
-const NODE_TIMEOUT_MS = 120000;
-
-/** 取一次差异（sc + jad + 独立反编译三条命令）的总超时上限（毫秒） */
-const DIFF_TIMEOUT_MS = 300000;
 
 /**
  * 服务器配置（结构见 src/types/config.ts 的 ServerConfig）
@@ -65,6 +56,7 @@ const DIFF_TIMEOUT_MS = 300000;
 /**
  * 编译产物（结构见 src/types/run.ts 的 ClassFileInfo）
  * @typedef {object} ClassFileLike
+ * @property {string} className 这个 class 属于哪个类
  * @property {string} name
  * @property {string} path
  * @property {number} size
@@ -81,8 +73,9 @@ const DIFF_TIMEOUT_MS = 300000;
  */
 
 /**
- * 差异源（结构见 src/types/run.ts 的 DiffSource）
+ * 差异源（结构见 src/types/run.ts 的 DiffSource）；取差异在同目录的 diff-preview.js
  * @typedef {object} DiffSourceLike
+ * @property {string} className
  * @property {string} serverId
  * @property {string} serverName
  * @property {number} pid
@@ -96,8 +89,8 @@ const DIFF_TIMEOUT_MS = 300000;
  * 上传产物
  * @typedef {object} UploadParams
  * @property {ServerLike[]} servers 目标服务器
- * @property {ClassFileLike[]} classFiles 编译产物
- * @property {string} simpleName 类简名（远端目录名前缀）
+ * @property {ClassFileLike[]} classFiles 编译产物（每个带所属的类）
+ * @property {string} dirNamePrefix 远端目录名的前缀（类简名）
  * @property {Set<string>} previewServerIds 需要取差异的服务器 id（要额外上传 HrDecompile.class）
  * @property {(level: LogLevel, text: string) => void} onLog 日志回调
  */
@@ -110,17 +103,6 @@ const DIFF_TIMEOUT_MS = 300000;
  */
 
 /**
- * 取差异
- * @typedef {object} DiffParams
- * @property {TargetLike[]} previewNodes 需要取差异的节点
- * @property {Map<string, ServerLike>} servers serverId → 服务器配置
- * @property {Record<string, string>} remoteDirs serverId → 远端目录
- * @property {string} className 类全名
- * @property {string} mainClassName 主 class 的文件名（X.class）
- * @property {(level: LogLevel, text: string) => void} onLog 日志回调
- */
-
-/**
  * 远端工作目录：去掉尾部斜杠，空值按根目录处理。
  * @param {ServerLike} server - 服务器配置
  * @returns {string} 远端工作目录
@@ -128,29 +110,51 @@ const DIFF_TIMEOUT_MS = 300000;
 const remoteWorkDirOf = (server) => server.remoteWorkDir.replace(/\/+$/, '') || '/';
 
 /**
- * 拼出远端目录：<remoteWorkDir>/<类简名>-<yyyyMMddHHmmss>-<随机后缀>
+ * 拼出远端目录：<remoteWorkDir>/<前缀>-<yyyyMMddHHmmss>-<随机后缀>
  * 目录名带随机后缀、独占创建、校验属主，三条一起才挡得住「同机低权用户抢先建目录再替换 class」
  * @param {ServerLike} server - 服务器配置
- * @param {string} simpleName - 类简名
+ * @param {string} dirNamePrefix - 目录名前缀（类简名）
  * @returns {string} 远端目录的绝对路径（末尾没有斜杠）
  */
-const remoteDirOf = (server, simpleName) =>
-  path.posix.join(remoteWorkDirOf(server), remoteDirNameOf(simpleName, new Date()));
+const remoteDirOf = (server, dirNamePrefix) =>
+  path.posix.join(remoteWorkDirOf(server), remoteDirNameOf(dirNamePrefix, new Date()));
+
+/**
+ * 上传清单：每个产物的本地路径与它在批次目录里的相对路径。
+ * 相对路径重复说明两份产物会写到同一个远端文件、后写的把先写的盖掉，直接拒绝。
+ * @param {ClassFileLike[]} classFiles - 编译产物
+ * @returns {{localPath: string, fileName: string}[]} 上传清单
+ * @throws {Error} 相对路径重复
+ */
+const uploadPayloadOf = (classFiles) => {
+  const payload = classFiles.map((file) => ({
+    localPath: file.path,
+    fileName: remoteRelativePathOf(file.className, file.name),
+  }));
+  const seen = new Set();
+  for (const item of payload) {
+    if (seen.has(item.fileName)) throw new Error(`有两份编译产物会上传到同一个远端文件：${item.fileName}`);
+    seen.add(item.fileName);
+  }
+  return payload;
+};
 
 /**
  * 把编译产物上传到各台服务器（并行；失败的记入 failedServers，不阻断整批）
  * @param {UploadParams} params - 参数
  * @returns {Promise<UploadOutcome>} 上传结果
+ * @throws {Error} 两份产物的远端相对路径相同
  */
 const uploadClassFiles = async (params) => {
+  // 先校验清单：任何一台服务器开始上传之前就发现重复
+  const payload = uploadPayloadOf(params.classFiles);
   const results = await Promise.all(
     params.servers.map(async (server) => {
-      const remoteDir = remoteDirOf(server, params.simpleName);
-      const payload = params.classFiles.map((file) => ({ localPath: file.path, fileName: file.name }));
+      const remoteDir = remoteDirOf(server, params.dirNamePrefix);
       // 需要取差异的服务器额外上传 HrDecompile.class：差异预览要在远端单独起 JVM 反编译新 class
-      if (params.previewServerIds.has(server.id)) {
-        payload.push({ localPath: DECOMPILER_CLASS_PATH, fileName: 'HrDecompile.class' });
-      }
+      const files = params.previewServerIds.has(server.id)
+        ? [...payload, { localPath: DECOMPILER_CLASS_PATH, fileName: 'HrDecompile.class' }]
+        : payload;
       try {
         await withTempConnection(
           server,
@@ -176,7 +180,7 @@ const uploadClassFiles = async (params) => {
             return uploadFiles(
               client,
               remoteDir,
-              payload,
+              files,
               effectiveUserOf(server.username, server.startText),
               UPLOAD_TIMEOUT_MS,
               null,
@@ -184,7 +188,7 @@ const uploadClassFiles = async (params) => {
           },
           UPLOAD_TIMEOUT_MS,
         );
-        params.onLog('info', `[${server.name}] 上传 ${payload.length} 个文件到 ${remoteDir}`);
+        params.onLog('info', `[${server.name}] 上传 ${files.length} 个文件到 ${remoteDir}`);
         return { ok: true, serverId: server.id, remoteDir, error: '' };
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -204,85 +208,11 @@ const uploadClassFiles = async (params) => {
   return { remoteDirs, failedServers };
 };
 
-/**
- * 对需要预览的节点取差异（同一台服务器只取第一个选中节点；失败不阻断）
- * @param {DiffParams} params - 参数
- * @returns {Promise<DiffSourceLike[]>} 各节点的差异
- */
-const previewDiff = async (params) => {
-  /** @type {DiffSourceLike[]} */
-  const diffs = [];
-  const takenServers = new Set();
-  for (const node of params.previewNodes) {
-    // 约定 §5.6：同一台服务器只取第一个选中节点
-    if (takenServers.has(node.serverId)) continue;
-    takenServers.add(node.serverId);
-    const server = params.servers.get(node.serverId);
-    const remoteDir = params.remoteDirs[node.serverId];
-    try {
-      if (server === undefined) throw new Error('找不到这台服务器的配置');
-      if (remoteDir === undefined) throw new Error('该服务器上传失败，无法取差异');
-      const source = await withTempConnection(
-        server,
-        async (client) => {
-          const version = await arthasRemote.resolveArthasVersion(client, server);
-          const target = {
-            javaPath: server.javaPath,
-            bootJarPath: server.bootJarPath,
-            version,
-            pid: node.pid,
-            telnetPort: node.telnetPort,
-            timeoutMs: NODE_TIMEOUT_MS,
-            // 取差异时的命令输出不进日志：jad 的输出是整份源码，进日志会把日志刷满
-            onOutput: () => {},
-          };
-          const { hash } = await arthasRemote.fetchClassLoaderHash(client, target, params.className);
-          const oldSource = await arthasRemote.jadSource(client, target, params.className, hash);
-          const newSource = await arthasRemote.decompileClass(client, {
-            javaPath: server.javaPath,
-            version,
-            remoteDir,
-            classFilePath: `${remoteDir}/${params.mainClassName}`,
-            timeoutMs: NODE_TIMEOUT_MS,
-          });
-          return { oldSource, newSource };
-        },
-        DIFF_TIMEOUT_MS,
-      );
-      diffs.push({
-        serverId: node.serverId,
-        serverName: node.serverName,
-        pid: node.pid,
-        ok: true,
-        error: null,
-        oldSource: source.oldSource,
-        newSource: source.newSource,
-      });
-      params.onLog('info', `[${node.serverName}] PID ${node.pid} 取差异：jad 与 HrDecompile 完成`);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      diffs.push({
-        serverId: node.serverId,
-        serverName: node.serverName,
-        pid: node.pid,
-        ok: false,
-        error: message,
-        oldSource: '',
-        newSource: '',
-      });
-      params.onLog('error', `[${node.serverName}] PID ${node.pid} 取差异失败：${message}`);
-    }
-  }
-  return diffs;
-};
-
 module.exports = {
   DECOMPILER_CLASS_PATH,
   UPLOAD_TIMEOUT_MS,
-  NODE_TIMEOUT_MS,
-  DIFF_TIMEOUT_MS,
   remoteWorkDirOf,
   remoteDirOf,
+  uploadPayloadOf,
   uploadClassFiles,
-  previewDiff,
 };

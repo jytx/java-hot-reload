@@ -1,5 +1,8 @@
 /**
  * @file 链路 prepare 的单测：编译 → 收集产物 → 主版本号拦截 → 上传 → 取差异
+ *
+ * 属主的前置拦截在 pipeline-guards.test.ts，精确编译在 pipeline-fast-compile.test.ts，
+ * 一次热更多个类在 pipeline-multi-class.test.ts（单个文件不超过 300 行）。
  */
 import { join } from 'node:path';
 import { utimes, writeFile } from 'node:fs/promises';
@@ -30,7 +33,7 @@ const DEFAULT_OPTIONS: ResponderOptions = {
   mkdirFailsOn: [],
   classNotLoaded: false,
   retransformFails: false,
-  jadFails: false,
+  dumpFails: false,
 };
 
 /**
@@ -55,8 +58,8 @@ const makeRequest = (rootPath: string, overrides: Record<string, unknown> = {}) 
     modules: [],
   },
   module: { id: 'm1', moduleDir: 'demo-order', processPattern: 'java.*demo-order', serverIds: ['s1'] },
-  javaFile: `${rootPath}/demo-order/src/main/java/com/x/A.java`,
-  className: 'com.x.A',
+  javaFiles: [`${rootPath}/demo-order/src/main/java/com/x/A.java`],
+  classNames: ['com.x.A'],
   servers: [makeServer({})],
   previewNodes: [],
   ...overrides,
@@ -75,8 +78,7 @@ describe('prepare', () => {
     try {
       const result = await prepare(makeRequest(root));
       expect(result.buildId).toBe('build-1');
-      expect(result.className).toBe('com.x.A');
-      expect(result.classFiles.map((file) => file.name)).toEqual(['A.class']);
+      expect(result.classFiles.map((file) => [file.className, file.name])).toEqual([['com.x.A', 'A.class']]);
       expect(result.majorVersion).toBe(52);
       expect(Object.keys(result.remoteDirs)).toEqual(['s1']);
       expect(result.remoteDirs.s1).toContain('/tmp/hotdeploy-a/A-');
@@ -110,59 +112,6 @@ describe('prepare', () => {
     expect(fakeSsh.commands.some((command) => command.startsWith("stat -c '%U'"))).toBe(true);
   });
 
-  it('配置了「开始时发送文本」切换身份时：目录属主按目标用户校验，不是 SSH 登录用户', async () => {
-    const root = await makeProjectRoot(52);
-    // SSH 用 root 登录，但命令切到 appuser 身份执行，目录也是 appuser 建的
-    fakeSsh.respond = makeResponder({ ...DEFAULT_OPTIONS, dirOwner: 'appuser' });
-    await prepare(
-      makeRequest(root, {
-        servers: [makeServer({ username: 'root', startText: 'su - appuser' })],
-      }),
-    );
-    // 上传成功：属主要求是 appuser，假应答也说目录属主是 appuser
-    expect(fakeSsh.commands.some((command) => command.includes('stat -c'))).toBe(true);
-  });
-
-  it('配置了「开始时发送文本」切换身份时：非 root 也能 attach 目标用户的 JVM', async () => {
-    const root = await makeProjectRoot(52);
-    // SSH 是 root，但切到 appuser 身份执行 —— appuser 是 JVM 的属主，可以 attach
-    fakeSsh.respond = makeResponder({ ...DEFAULT_OPTIONS, dirOwner: 'appuser' });
-    await prepare(
-      makeRequest(root, {
-        servers: [makeServer({ username: 'root', startText: 'su - appuser' })],
-        previewNodes: [makeTarget({ serverId: 's1', user: 'appuser' })],
-      }),
-    );
-    expect(fakeSsh.commands.length).toBeGreaterThan(0);
-  });
-
-  it('切换身份后 attach 权限按目标用户判：目标 JVM 属主不是那个用户时拦下', async () => {
-    const root = await makeProjectRoot(52);
-    await expect(
-      prepare(
-        makeRequest(root, {
-          servers: [makeServer({ username: 'root', startText: 'su - appuser' })],
-          previewNodes: [makeTarget({ serverId: 's1', user: 'app' })],
-        }),
-      ),
-    ).rejects.toThrow('非 root 只能 attach 自己启动的 JVM');
-    expect(fakeBuild.calls).toHaveLength(0);
-  });
-
-  it('生产预览节点的属主不匹配时，在上传与 attach 之前拦截', async () => {
-    const root = await makeProjectRoot(52);
-    await expect(
-      prepare(
-        makeRequest(root, {
-          servers: [makeServer({ id: 's1', username: 'deploy', env: 'prod' })],
-          previewNodes: [makeTarget({ serverId: 's1', user: 'app' })],
-        }),
-      ),
-    ).rejects.toThrow('非 root 只能 attach 自己启动的 JVM');
-    expect(fakeBuild.calls).toHaveLength(0);
-    expect(fakeSsh.commands).toHaveLength(0);
-  });
-
   it('编译失败时报「编译失败」', async () => {
     const root = await makeProjectRoot(52);
     fakeBuild.options = { lines: ['[ERROR] 编译不过'], exitCode: 1, hold: false };
@@ -185,7 +134,7 @@ describe('prepare', () => {
   it('找不到编译产物时报「未找到编译产物」', async () => {
     const root = await makeProjectRoot(52);
     await expect(
-      prepare(makeRequest(root, { className: 'com.x.NotThere' })),
+      prepare(makeRequest(root, { classNames: ['com.x.NotThere'] })),
     ).rejects.toThrow('未找到编译产物');
   });
 
@@ -214,7 +163,7 @@ describe('prepare', () => {
 
   it('取差异失败不阻断：该条差异记下原因，prepare 仍然成功', async () => {
     const root = await makeProjectRoot(52);
-    fakeSsh.respond = makeResponder({ ...DEFAULT_OPTIONS, jadFails: true });
+    fakeSsh.respond = makeResponder({ ...DEFAULT_OPTIONS, dumpFails: true });
     const result = await prepare(
       makeRequest(root, {
         servers: [makeServer({ id: 's1', env: 'prod' })],
@@ -223,11 +172,11 @@ describe('prepare', () => {
     );
     expect(result.diffs).toHaveLength(1);
     expect(result.diffs[0].ok).toBe(false);
-    expect(result.diffs[0].error).toContain('jad');
+    expect(result.diffs[0].error).toContain('dump');
     expect(result.diffs[0].oldSource).toBe('');
   });
 
-  it('取差异成功时两端都是反编译源码', async () => {
+  it('取差异成功时两端都是反编译源码，差异源带上是哪个类', async () => {
     const root = await makeProjectRoot(52);
     fakeSsh.respond = makeResponder(DEFAULT_OPTIONS);
     const result = await prepare(
@@ -237,9 +186,11 @@ describe('prepare', () => {
       }),
     );
     expect(result.diffs).toHaveLength(1);
+    expect(result.diffs[0].className).toBe('com.x.A');
     expect(result.diffs[0].ok).toBe(true);
-    expect(result.diffs[0].oldSource).toContain('public class MathGame');
-    expect(result.diffs[0].newSource).toContain('public class A');
+    // 当前运行版本来自 dump 落盘的字节码，本地新版本来自上传目录里的 class，两端都走 HrDecompile
+    expect(result.diffs[0].oldSource).toContain('int current;');
+    expect(result.diffs[0].newSource).toContain('int fresh;');
   });
 
   it('同一台服务器的多个节点只取一次差异', async () => {
@@ -323,71 +274,5 @@ describe('prepare', () => {
       events.stop();
     }
     expect(fakeSsh.commands.some((command) => command.includes('A$2.class'))).toBe(false);
-  });
-});
-
-describe('prepare 的精确编译（compileMode=fast）', () => {
-  /**
-   * 造一个用精确编译的项目配置
-   * @param rootPath - 工程根目录
-   * @returns 项目配置
-   */
-  const fastProject = (rootPath: string) => ({
-    id: 'p1',
-    name: 'DemoProject',
-    rootPath,
-    mvnPath: '/opt/maven/bin/mvn',
-    javaHome: '/Library/Java/JavaVirtualMachines/zulu-8.jdk/Contents/Home',
-    mvnArgs: ['-o', '-Dcheckstyle.skip=true', '-q'],
-    compileMode: 'fast' as const,
-    modules: [],
-  });
-
-  it('javac 编译成功时不跑 mvn compile，产物取 javac 的输出目录', async () => {
-    const root = await makeProjectRoot(52);
-    fakeBuild.options = {
-      lines: [],
-      exitCode: 0,
-      hold: false,
-      classpathOutput: '/tmp/dep-a.jar:/tmp/dep-b.jar',
-      // javac 编出来的 class 主版本号故意与 target/classes 里的不同，
-      // 用来证明收集的确实是 javac 的产物而不是 mvn 留下的
-      javacClass: { packagePath: 'com/x', majorVersion: 50 },
-    };
-
-    const result = await prepare(makeRequest(root, { project: fastProject(root) }));
-
-    // 没有 mvn compile：只有依赖 classpath 那一条 mvn 命令
-    expect(fakeBuild.calls.some((call) => call.args.includes('compile'))).toBe(false);
-    // 跑过 javac，且只编译了选中的那一个 .java
-    const javac = fakeBuild.calls.find((call) => call.command.endsWith('javac'));
-    expect(javac).toBeDefined();
-    expect(javac?.args).toContain(`${root}/demo-order/src/main/java/com/x/A.java`);
-    // 产物取的是 javac 的输出目录（主版本号 50，不是 target/classes 里的 52）
-    expect(result.majorVersion).toBe(50);
-    expect(result.classFiles.map((file) => file.name)).toEqual(['A.class']);
-  });
-
-  it('javac 编译不了时回退到 mvn 编译整个模块，并在日志里说明', async () => {
-    const root = await makeProjectRoot(52);
-    fakeBuild.options = {
-      lines: ['error: cannot find symbol'],
-      exitCode: 0,
-      hold: false,
-      classpathOutput: '/tmp/dep-a.jar',
-      javacExitCode: 1,
-    };
-    const events = collectEvents();
-    try {
-      const result = await prepare(makeRequest(root, { project: fastProject(root) }));
-      // 回退后照常走完：产物取 mvn 的 target/classes
-      expect(result.majorVersion).toBe(52);
-    } finally {
-      events.stop();
-    }
-    // mvn compile 跑过了
-    expect(fakeBuild.calls.some((call) => call.args.includes('compile'))).toBe(true);
-    // 日志里说明了回退，用户能看出为什么慢了
-    expect(events.logs.map((item) => item.line.text).join('\n')).toContain('改用 mvn 编译整个模块');
   });
 });

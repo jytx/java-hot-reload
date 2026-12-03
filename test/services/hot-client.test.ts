@@ -23,7 +23,7 @@ import {
   onRunLog,
   onRunNode,
   onDownloadProgress,
-  pickFile,
+  pickFiles,
   pickDirectory,
   getPathForFile,
   setExpendHeight,
@@ -104,7 +104,7 @@ describe('宿主不可用时的行为', () => {
     expect(readClipboard()).toBe('');
     expect(() => cancelRun('b1')).not.toThrow();
     expect(() => openDataDir()).not.toThrow();
-    expect(pickFile('标题', '', [])).toEqual([]);
+    expect(pickFiles('标题', '', [])).toEqual([]);
     expect(pickDirectory('标题', '')).toEqual([]);
     expect(getPathForFile(new File([''], 'B.java'))).toBe('');
     expect(openPath('/a')).toEqual({ success: false, error: '宿主环境不可用' });
@@ -235,14 +235,14 @@ describe('事件订阅', () => {
 });
 
 describe('utools 直通', () => {
-  it('pickFile：标题、初始目录、类型过滤原样传入，并固定为选文件', () => {
+  it('pickFiles：标题、初始目录、类型过滤原样传入，固定为选文件且可多选', () => {
     window.utools = makeFakeUtools(['/a/B.java']);
     const filters = [{ name: 'Java 源文件', extensions: ['java'] }];
-    expect(pickFile('选择 Java 文件', '/a', filters)).toEqual(['/a/B.java']);
+    expect(pickFiles('选择 Java 文件', '/a', filters)).toEqual(['/a/B.java']);
     expect(window.utools.showOpenDialog).toHaveBeenCalledWith({
       title: '选择 Java 文件',
       defaultPath: '/a',
-      properties: ['openFile'],
+      properties: ['openFile', 'multiSelections'],
       filters,
     });
   });
@@ -259,7 +259,7 @@ describe('utools 直通', () => {
 
   it('用户取消（返回 undefined）时得到空数组', () => {
     window.utools = makeFakeUtools(undefined);
-    expect(pickFile('标题', '', [])).toEqual([]);
+    expect(pickFiles('标题', '', [])).toEqual([]);
     expect(pickDirectory('标题', '')).toEqual([]);
   });
 

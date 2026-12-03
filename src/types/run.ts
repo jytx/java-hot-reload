@@ -31,6 +31,8 @@ export interface NodeResult {
 }
 
 export interface ClassFileInfo {
+  /** 这个 class 属于哪个类：一次热更多个文件时，一批产物来自多个类 */
+  className: string;
   name: string;                 // X.class / X$1.class
   path: string;                 // 本地绝对路径
   size: number;
@@ -48,14 +50,18 @@ export interface PrepareRequest {
   targetJavaMajorVersion: number | null;
   project: ProjectConfig;
   module: ModuleBinding;
-  javaFile: string;             // .java 绝对路径
-  className: string;            // 类全名
+  /** 要热更新的 .java 绝对路径；全部在 module 这个模块里（一次只能热更一个模块的文件） */
+  javaFiles: string[];
+  /** 类全名，与 javaFiles 一一对应 */
+  classNames: string[];
   servers: ServerConfig[];      // 目标节点所在的服务器（去重）
   previewNodes: TargetProcess[];// 需要取差异的节点；测试环境为空数组
 }
 
 /** 生产环境确认框用的差异源：服务器当前运行版本 vs 本地新编译版本，均为反编译源码 */
 export interface DiffSource {
+  /** 取的是哪个类的差异：一次热更多个文件时，同一台服务器每个类各有一条 */
+  className: string;
   serverId: string;
   serverName: string;
   pid: number;
@@ -67,9 +73,9 @@ export interface DiffSource {
 
 export interface PrepareResult {
   buildId: string;              // 执行阶段凭它续跑
-  className: string;
-  classFiles: ClassFileInfo[];
-  majorVersion: number;         // 主 class 文件的主版本号
+  classFiles: ClassFileInfo[];  // 全部类的产物（每个带所属的类）
+  /** 全部产物里最高的 class 主版本号：一次编译出来的，各个类本来相同 */
+  majorVersion: number;
   remoteDirs: Record<string, string>;                       // serverId → 远端目录
   failedServers: { serverId: string; error: string }[];     // 上传失败的服务器
   diffs: DiffSource[];

@@ -16,8 +16,10 @@ import {
   maxClassMajorOf,
   packagePathOf,
   readMajorVersion,
+  remoteRelativePathOf,
   simpleNameOf,
   splitStaleClassFiles,
+  uniqueClassNames,
 } from '../../../public/host/arthas/class-files.js';
 
 /** 本测试文件的 file URL。先存进变量再用：直接写 new URL('…', import.meta.url) 会被 Vite 当成静态资源引用而改写 */
@@ -127,22 +129,95 @@ describe('splitStaleClassFiles', () => {
 });
 
 describe('collectArtifactsOf', () => {
+  /**
+   * 往临时工程里补一个类的产物：<root>/demo-order/target/classes/<包路径>/<简名>.class
+   * @param root - 工程根目录
+   * @param className - 类全名
+   * @param majorVersion - class 主版本号
+   */
+  const addClass = async (root: string, className: string, majorVersion: number): Promise<void> => {
+    const packagePath = className.split('.').slice(0, -1).join('/');
+    const simpleName = /** @type {string} */ (className.split('.').pop());
+    const dir = join(root, 'demo-order', 'target', 'classes', packagePath);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, `${simpleName}.class`), classHeaderOf(majorVersion));
+  };
+
+  /**
+   * 造一个只有一个类的临时工程
+   * @param className - 类全名
+   * @param majorVersion - class 主版本号
+   * @returns 工程根目录
+   */
+  const makeRootWith = async (className: string, majorVersion: number): Promise<string> => {
+    const root = await mkdtemp(join(tmpdir(), 'hr-class-'));
+    await addClass(root, className, majorVersion);
+    return root;
+  };
+
   it('主 class 不存在时报「未找到编译产物」', async () => {
     const root = await mkdtemp(join(tmpdir(), 'hr-class-'));
     await mkdir(join(root, 'demo-order', 'target', 'classes', 'com', 'x'), { recursive: true });
     await writeFile(join(root, 'demo-order', 'target', 'classes', 'com', 'x', 'A$1.class'), classHeaderOf(52));
-    await expect(collectArtifactsOf(root, 'demo-order', 'com.x.A', 8)).rejects.toThrow('未找到编译产物');
+    await expect(collectArtifactsOf(root, 'demo-order', ['com.x.A'], 8)).rejects.toThrow('未找到编译产物');
   });
 
-  it('产物齐的时候给出文件、主版本号与主 class 文件名', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'hr-class-'));
-    const dir = join(root, 'demo-order', 'target', 'classes', 'com', 'x');
-    await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, 'A.class'), classHeaderOf(52));
-    const artifacts = await collectArtifactsOf(root, 'demo-order', 'com.x.A', 8);
-    expect(artifacts.mainClassName).toBe('A.class');
+  it('产物齐的时候给出文件（带所属的类）与主版本号', async () => {
+    const root = await makeRootWith('com.x.A', 52);
+    const artifacts = await collectArtifactsOf(root, 'demo-order', ['com.x.A'], 8);
     expect(artifacts.majorVersion).toBe(52);
-    expect(artifacts.files.map((file) => file.name)).toEqual(['A.class']);
+    expect(artifacts.files.map((file) => [file.className, file.name])).toEqual([['com.x.A', 'A.class']]);
+  });
+
+  it('一次收集多个类：每个产物带上它属于哪个类，主版本号取最高的那个', async () => {
+    const root = await makeRootWith('com.x.A', 52);
+    await addClass(root, 'com.y.order.SaleOrderService', 52);
+    await writeFile(
+      join(root, 'demo-order', 'target', 'classes', 'com', 'y', 'order', 'SaleOrderService$1.class'),
+      classHeaderOf(52),
+    );
+    const artifacts = await collectArtifactsOf(root, 'demo-order', ['com.x.A', 'com.y.order.SaleOrderService'], 8);
+    expect(artifacts.files.map((file) => [file.className, file.name])).toEqual([
+      ['com.x.A', 'A.class'],
+      ['com.y.order.SaleOrderService', 'SaleOrderService.class'],
+      ['com.y.order.SaleOrderService', 'SaleOrderService$1.class'],
+    ]);
+    expect(artifacts.majorVersion).toBe(52);
+  });
+
+  it('类名重复时只收集一遍：收集两遍就会把同一个文件上传两遍', async () => {
+    const root = await makeRootWith('com.x.A', 52);
+    const artifacts = await collectArtifactsOf(root, 'demo-order', ['com.x.A', 'com.x.A'], 8);
+    expect(artifacts.files).toHaveLength(1);
+    expect(uniqueClassNames(['a.A', 'b.B', 'a.A'])).toEqual(['a.A', 'b.B']);
+  });
+
+  it('多个类里有一个主版本号过高时拦住，报错里点名是哪个类', async () => {
+    const root = await makeRootWith('com.x.A', 52);
+    await addClass(root, 'com.y.B', 61);
+    await expect(collectArtifactsOf(root, 'demo-order', ['com.x.A', 'com.y.B'], 8)).rejects.toThrow(
+      '类 com.y.B 的 class 主版本号 61 高于目标 JVM',
+    );
+  });
+
+  it('多个类里有一个没编译出来时整个批次不收集，报错里点名是哪个类', async () => {
+    const root = await makeRootWith('com.x.A', 52);
+    await expect(collectArtifactsOf(root, 'demo-order', ['com.x.A', 'com.y.NotThere'], 8)).rejects.toThrow('未找到编译产物');
+  });
+
+  it('没有指定任何类时报错', async () => {
+    const root = await makeRootWith('com.x.A', 52);
+    await expect(collectArtifactsOf(root, 'demo-order', [], 8)).rejects.toThrow('没有指定要热更新的类');
+  });
+});
+
+describe('remoteRelativePathOf', () => {
+  it('包路径 + 文件名；默认包的类就是文件名本身', () => {
+    expect(remoteRelativePathOf('com.example.demo.order.SaleOrderService', 'SaleOrderService.class')).toBe(
+      'com/example/demo/order/SaleOrderService.class',
+    );
+    expect(remoteRelativePathOf('com.x.A', 'A$1.class')).toBe('com/x/A$1.class');
+    expect(remoteRelativePathOf('Main', 'Main.class')).toBe('Main.class');
   });
 });
 

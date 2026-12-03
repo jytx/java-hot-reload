@@ -78,19 +78,19 @@ const ATTACH_SKIP = /The target process already listen port (\d+), skip attach\.
 const BOOT_VERSION = /arthas-boot version:[ \t]*(\S+)/;
 
 /**
- * jad 失败时的提示：这时命令输出整段就是这一行，没有源码。
- * 文案取自 Arthas 3.7.3 的 JadCommand（经 CommandProcess.end(int, String) 打印）：反编译失败、找不到类、
- * 处理出错、匹配到多个类四种。arthas-boot 的退出码这时仍是 0，只能靠输出认出来。
+ * dump 失败时的提示。arthas-boot 的退出码这时仍是 0，只能靠输出认出来。
+ * 文案取自 Arthas 3.7.2 与 4.3.6 的 DumpClassCommand（两版一致），都是用 `-c <hash> -d <目录> <类名>` 时可能出现的。
+ * 「No class found for:」等失败状态打在 Affect 行之后，取命令输出时会被截掉，所以要从完整输出里找。
  */
-const JAD_FAILURE_PREFIXES = Object.freeze([
-  'jad: fail to decompile class:',
+const DUMP_FAILURE_PREFIXES = Object.freeze([
   'No class found for:',
+  'dump: fail to dump classes:',
+  'Found more than ',
   'processing error',
-  'Found more than one class for:',
 ]);
 
-/** 反编译不出源码时 Decompiler 返回的字面量（内容是 "null" 的字符串），jad 把它原样打出来 */
-const JAD_EMPTY_OUTPUT = Object.freeze(['null', 'unknown']);
+/** 落盘目录是个文件而不是目录时的提示：前半截是目录路径，只能按后半截认 */
+const DUMP_NOT_A_DIRECTORY = ' :is not a directory, please check it';
 
 /**
  * 去掉 ANSI 颜色码与 \r
@@ -251,23 +251,25 @@ const parseBootVersion = (output) => {
 };
 
 /**
- * 解析 jad 的命令输出，认出「失败提示」而不是源码
- * 失败时整段输出就是提示那一行，所以只看第一个非空行是不是以已知的失败前缀开头。
- * @param {string} output - jad 的命令输出（已归一化）
- * @returns {string | null} 失败原因；输出是源码时返回 null
+ * 在 dump 的完整输出里找失败提示
+ * @param {string} output - arthas-boot 的完整输出（stdout 与 stderr 拼起来）
+ * @returns {string | null} 失败原因那一行；没有失败提示时返回 null
  */
-const parseJadFailure = (output) => {
-  const trimmed = output.trim();
-  if (trimmed === '') return 'jad 没有输出任何内容';
-  if (JAD_EMPTY_OUTPUT.includes(trimmed)) return `jad 没有反编译出源码（输出只有「${trimmed}」）`;
-  const firstLine = /** @type {string} */ (trimmed.split('\n')[0]).trim();
-  const hit = JAD_FAILURE_PREFIXES.find((prefix) => firstLine.startsWith(prefix));
-  return hit === undefined ? null : firstLine;
+const parseDumpFailure = (output) => {
+  const hit = normalize(output)
+    .split('\n')
+    .map((line) => line.trim())
+    .find(
+      (line) =>
+        line !== '' &&
+        (line.includes(DUMP_NOT_A_DIRECTORY) || DUMP_FAILURE_PREFIXES.some((prefix) => line.startsWith(prefix))),
+    );
+  return hit === undefined ? null : hit;
 };
 
 /**
  * 归一化反编译出来的源码：去 \r、ANSI、行尾空格，并裁掉首尾空行
- * 两端都用同一个反编译器（jad 与 HrDecompile），格式差异会相互抵消，剩下的就是真实改动
+ * 两端（服务器当前运行版本与本地新版本）都走同一个入口 HrDecompile，格式差异相互抵消，剩下的就是真实改动
  * @param {string} text - 反编译输出
  * @returns {string} 归一化后的源码
  */
@@ -291,6 +293,6 @@ module.exports = {
   parseSelectFailure,
   parseAttachSkipPort,
   parseBootVersion,
-  parseJadFailure,
+  parseDumpFailure,
   normalizeSource,
 };

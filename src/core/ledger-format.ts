@@ -213,6 +213,9 @@ export const filterRecords = (
 
 // ---- 复制到剪贴板的文本 ----
 
+/** 一条记录里的全部类：一次热更多个文件时用顿号连起来；没有类名（数据损坏）时给出占位 */
+const classNamesText = (record: LedgerRecord): string => record.classNames.join('、') || '（没有类名记录）';
+
 /**
  * 产物清单的文案
  * @param record - 台账记录
@@ -245,7 +248,7 @@ export const formatRecordText = (record: LedgerRecord): string => {
   const lines: string[] = [
     `热更新记录 ${formatFullTime(record.at)}`,
     `项目：${record.projectName} / ${record.moduleDir}`,
-    `类：${record.className}`,
+    `类：${classNamesText(record)}`,
     `产物：${classFilesText(record)}`,
     `耗时：${formatDuration(record.durationMs)}`,
     '节点：',
@@ -273,7 +276,7 @@ export const formatUnreleasedList = (records: readonly LedgerRecord[]): string =
   unreleased.forEach((record, index) => {
     const counts = countNodeStatuses(record.nodes);
     lines.push(
-      `${index + 1}. ${formatFullTime(record.at)}  ${record.projectName} / ${record.moduleDir}  ${record.className}  ${formatSuccess(counts)}  耗时 ${formatDuration(record.durationMs)}`,
+      `${index + 1}. ${formatFullTime(record.at)}  ${record.projectName} / ${record.moduleDir}  ${classNamesText(record)}  ${formatSuccess(counts)}  耗时 ${formatDuration(record.durationMs)}`,
     );
   });
   return lines.join('\n');
@@ -290,5 +293,5 @@ export const formatUnreleasedList = (records: readonly LedgerRecord[]): string =
 export const formatDeleteConfirm = (record: LedgerRecord): string => {
   const servers = [...new Set(record.nodes.map((node) => node.process.serverName))];
   const serverText = servers.length === 0 ? '没有节点记录' : `涉及 ${servers.join('、')}`;
-  return `确定删除 ${formatRecordTime(record.at)} 的「${record.projectName} / ${record.moduleDir}」热更新记录吗？类 ${record.className}，${serverText}。删除后无法恢复。`;
+  return `确定删除 ${formatRecordTime(record.at)} 的「${record.projectName} / ${record.moduleDir}」热更新记录吗？类 ${classNamesText(record)}，${serverText}。删除后无法恢复。`;
 };

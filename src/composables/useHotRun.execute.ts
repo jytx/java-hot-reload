@@ -11,15 +11,8 @@ import type { PrepareRequest, TargetProcess } from '../types/run';
 import { cancelRun, notify, prepare } from '../services/hot-client';
 import { useConfig } from './useConfig';
 import { useToast } from './useToast';
-import {
-  failedRun,
-  isLockedPhase,
-  previewNodesOf,
-  preflightReasonOf,
-  targetJavaMajorOf,
-  uniqueServersOf,
-  type HotState,
-} from '../components/hot/hot-rules';
+import { failedRun, isLockedPhase, type HotState } from '../components/hot/hot-rules';
+import { preflightReasonOf, previewNodesOf, targetJavaMajorOf, uniqueServersOf } from './hot/run-preflight';
 import { createLedgerWriter } from './hot/run-ledger';
 import { createRunExecutor, settleCancelled } from './hot/run-execute';
 import { cancelNoticeOf, isCancelledMessage, prepareFailureStages } from './hot/run-outcome';
@@ -51,7 +44,6 @@ const blockedNoticeOf = (state: HotState): string => {
   if (state.moduleNotice.value !== '') return state.moduleNotice.value;
   return '当前选择的文件不能执行，请重新选择';
 };
-
 /** 创建执行流程的动作 */
 export const createExecuteActions = (state: HotState, targetSource: TargetSource): ExecuteActions => {
   let currentBuildId = '';
@@ -154,13 +146,15 @@ export const createExecuteActions = (state: HotState, targetSource: TargetSource
     state.lastRunNodes.value = [];
     state.stages.value = { compile: 'active', upload: 'idle', hash: 'idle', replace: 'idle' };
     state.phase.value = 'preparing';
+    const files = state.files.value.map((file) => file.path);
+    const classNames = state.files.value.map((file) => file.className);
     const request: PrepareRequest = {
       buildId,
       targetJavaMajorVersion: targetJavaMajorOf(selected, state.probes.value),
       project,
       module,
-      javaFile: state.filePath.value,
-      className: state.target.value.className,
+      javaFiles: files,
+      classNames,
       servers,
       previewNodes,
     };
@@ -187,7 +181,7 @@ export const createExecuteActions = (state: HotState, targetSource: TargetSource
       state.confirmation.value = {
         targets,
         servers,
-        className: state.target.value.className,
+        classNames,
         classCount: prepared.classFiles.length,
         startedAt,
       };

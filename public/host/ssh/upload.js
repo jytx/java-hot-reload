@@ -1,22 +1,18 @@
 /**
  * @file 把本地文件经 exec 通道写到远端（CommonJS，preload 侧共享模块）
  *
- * 不依赖 sftp 子系统（实施约定 §5.4）：先独占创建远端目录，再对文件执行 `cat > '<路径>'`
- * 并把字节写入 exec 流的标准输入，最后用 `wc -c` 核对大小。
+ * 不依赖 sftp 子系统（实施约定 §5.4）：对文件执行 `cat > '<路径>'` 并把字节写入 exec 流的标准输入，
+ * 最后用 `wc -c` 核对大小。
  *
- * 目录必须独占创建（mkdir 不带 -p，已存在就报错），并校验目录属主是登录用户：
- * 上传目录常在 /tmp 这类世界可写的路径下，若用 mkdir -p 建目录，同机的低权用户只要抢先建好同名目录，
- * 就能在 root 写入 class 之后替换文件，再被 retransform 加载进目标 JVM。
- * 目录名还要带随机后缀（见 remoteDirNameOf），否则目录名可被猜到，抢先创建照样能成功。
- *
- * 批次目录的父目录（上传根目录）是 mkdir -p 出来的，独占创建管不到它：写任何东西之前先用
- * assertTrustedDir 确认它是登录用户或 root 的、别人不能改的真实目录（判断规则见 dir-trust.js）。
+ * 目录的创建与校验在同目录的 remote-dir.js（独占创建、属主校验、上传根目录的可信性检查）：
+ * 上传目录常在 /tmp 这类世界可写的路径下，目录名若可被猜到，同机的低权用户就能抢先建好同名目录，
+ * 等 root 把 class 写进去之后再替换文件，被 retransform 加载进目标 JVM。
  */
 
 const fs = require('fs');
 const { shellQuote } = require('./shell-quote.js');
 const { execWithClient, resolveTimeout, DEFAULT_EXEC_TIMEOUT_MS } = require('./exec.js');
-const { DIR_STAT_FORMAT, dirTrustErrorOf } = require('./dir-trust.js');
+const { createRemoteDir } = require('./remote-dir.js');
 
 /**
  * 每次写入的标准输入字节数：分块写才能按块回报进度；64KB 既够粗，也不会把 ssh2 的写队列压得太碎
@@ -26,8 +22,8 @@ const WRITE_CHUNK_BYTES = 64 * 1024;
 /**
  * 待上传的文件
  * @typedef {object} UploadFile
- * @property {string} localPath 本地文件路径
- * @property {string} fileName 远端文件名（放在远端目录下）
+ * @property {string} localPath 本地路径
+ * @property {string} fileName 远端相对路径：放在远端目录下，可以带子目录（如 com/x/A.class）
  */
 
 /**
@@ -38,98 +34,9 @@ const WRITE_CHUNK_BYTES = 64 * 1024;
 /**
  * 上传结果
  * @typedef {object} UploadResult
- * @property {string} name 远端文件名
+ * @property {string} name 远端相对路径
  * @property {number} bytes 实际写入的字节数
  */
-
-/**
- * 生成带随机后缀的远端目录名：<类简名>-<yyyyMMddHHmmss>-<随机后缀>
- * 约定 §3.1 原本只带秒级时间戳，那个名字能被猜到：同机低权用户抢先建好同名目录就能替换 class。
- * 加随机后缀后猜不中，配合独占创建（mkdir 不带 -p）与属主校验就能挡住。
- * @param {string} simpleName - 类简名，如 SaleOrderService
- * @param {Date} date - 时间
- * @returns {string} 目录名
- */
-const remoteDirNameOf = (simpleName, date) => {
-  /**
-   * 两位补零
-   * @param {number} value - 数字
-   * @returns {string} 补零后的字符串
-   */
-  const pad2 = (value) => String(value).padStart(2, '0');
-  const stamp =
-    `${date.getFullYear()}${pad2(date.getMonth() + 1)}${pad2(date.getDate())}` +
-    `${pad2(date.getHours())}${pad2(date.getMinutes())}${pad2(date.getSeconds())}`;
-  // 6 位十六进制随机：足够让目录名不可预测，又短到不影响命令行长度
-  const suffix = Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0');
-  return `${simpleName}-${stamp}-${suffix}`;
-};
-
-/**
- * 确认远端目录可以放心往里写：真实目录、属主是登录用户或 root、其他用户不能改动
- * @param {import('./exec.js').SshClient} client - 已 ready 的 Client
- * @param {string} dir - 远端目录的绝对路径
- * @param {string} owner - 登录用户名
- * @param {number} timeoutMs - 超时上限（毫秒）
- * @returns {Promise<void>} 可信时落定
- * @throws {Error} stat 失败，或目录不可信（原因写在文案里）
- */
-const assertTrustedDir = async (client, dir, owner, timeoutMs) => {
-  const limit = resolveTimeout(timeoutMs, DEFAULT_EXEC_TIMEOUT_MS);
-  /** @type {{stdout: string, stderr: string, code: number}} */
-  let stat;
-  try {
-    // LC_ALL=C：stat 的文件类型一栏跟着区域设置翻译，固定成英文才认得出 directory
-    stat = await execWithClient(client, `LC_ALL=C stat -c '${DIR_STAT_FORMAT}' ${shellQuote(dir)}`, limit);
-  } catch (err) {
-    throw new Error(`无法确认远端目录 ${dir} 的属主与权限：${err instanceof Error ? err.message : String(err)}`);
-  }
-  if (stat.code !== 0) {
-    throw new Error(`无法确认远端目录 ${dir} 的属主与权限（stat 退出码 ${stat.code}）`);
-  }
-  const reason = dirTrustErrorOf(stat.stdout, owner);
-  if (reason !== null) throw new Error(`远端目录 ${dir} ${reason}`);
-};
-
-/**
- * 独占创建远端目录并校验属主
- * @param {import('./exec.js').SshClient} client - 已 ready 的 Client
- * @param {string} remoteDir - 远端目录的绝对路径
- * @param {string} owner - 期望的目录属主（SSH 登录用户名）；为空串表示不校验
- * @param {number} timeoutMs - 超时上限（毫秒）
- * @returns {Promise<void>} 目录就绪时落定
- */
-const createRemoteDir = async (client, remoteDir, owner, timeoutMs) => {
-  const limit = resolveTimeout(timeoutMs, DEFAULT_EXEC_TIMEOUT_MS);
-  // 独占创建：已存在即失败（不加 -p）。父目录不存在时报错，由调用方先建好父目录。
-  // 注意远端命令的失败只看退出码：ssh2 的 exec 回调里 err 只表示通道打不开，
-  // 远端 mkdir 返回非零（目录已存在）时 err 仍是 null，得读流的 close 事件。
-  /** @type {{stdout: string, stderr: string, code: number}} */
-  let result;
-  try {
-    result = await execWithClient(client, `mkdir ${shellQuote(remoteDir)}`, limit);
-  } catch (err) {
-    throw new Error(`远端目录 ${remoteDir} 创建失败：${err instanceof Error ? err.message : String(err)}`);
-  }
-  if (result.code !== 0) {
-    throw new Error(
-      `远端目录 ${remoteDir} 创建失败（mkdir 退出码 ${result.code}）：目录可能已存在，或当前执行身份对它没有写权限`,
-    );
-  }
-  if (owner === '') return;
-  // 校验目录属主：不能是别人建的（抢先创建后替换 class 的那一种攻击）
-  /** @type {{stdout: string, stderr: string, code: number}} */
-  let stat;
-  try {
-    stat = await execWithClient(client, `stat -c '%U' ${shellQuote(remoteDir)}`, limit);
-  } catch (err) {
-    throw new Error(`无法确认远端目录 ${remoteDir} 的属主：${err instanceof Error ? err.message : String(err)}`);
-  }
-  const actual = stat.stdout.trim();
-  if (actual !== owner) {
-    throw new Error(`远端目录 ${remoteDir} 的属主是 ${actual}，不是执行用户 ${owner}，拒绝写入`);
-  }
-};
 
 /**
  * 把一段字节写到远端文件，并用 wc -c 核对大小
@@ -228,7 +135,35 @@ const upload = async (client, localPath, remotePath, owner, timeoutMs, onProgres
 };
 
 /**
+ * 远端相对路径里的子目录：'com/x/A.class' → 'com/x'；没有子目录时为空串
+ * @param {string} fileName - 远端相对路径
+ * @returns {string} 子目录
+ */
+const subdirOf = (fileName) => {
+  const index = fileName.lastIndexOf('/');
+  return index < 0 ? '' : fileName.slice(0, index);
+};
+
+/**
+ * 校验远端相对路径只能落在远端目录之内。
+ * 文件名来自外部（编译产物的包路径），不能让它带绝对路径、`..` 或反斜杠，否则 `cat >` 会写到批次目录外面去。
+ * @param {string} fileName - 远端相对路径
+ * @returns {void} 合法时无事发生
+ * @throws {Error} 路径不合法
+ */
+const assertRelativePath = (fileName) => {
+  const segments = fileName.split('/');
+  const safe =
+    fileName !== '' &&
+    !fileName.startsWith('/') &&
+    !fileName.includes('\\') &&
+    segments.every((segment) => segment !== '' && segment !== '.' && segment !== '..');
+  if (!safe) throw new Error(`远端相对路径不合法（不能是绝对路径，也不能含 .. 或空段）：${fileName}`);
+};
+
+/**
  * 把一批本地文件写到同一个远端目录（目录只建一次、属主只校验一次）
+ * 文件名可以带子目录：子目录在刚独占创建的批次目录下递归创建，别的用户插不进来。
  * @param {import('./exec.js').SshClient} client - 已 ready 的 Client
  * @param {string} remoteDir - 远端目录的绝对路径
  * @param {UploadFile[]} files - 待上传的文件
@@ -239,12 +174,21 @@ const upload = async (client, localPath, remotePath, owner, timeoutMs, onProgres
  */
 const uploadFiles = async (client, remoteDir, files, owner, timeoutMs, onProgress) => {
   const limit = resolveTimeout(timeoutMs, DEFAULT_EXEC_TIMEOUT_MS);
-  // 先把内容读进内存：读不到就当场失败，不要先在远端建好目录再报错
-  const prepared = files.map((file) => ({
-    name: file.fileName,
-    content: fs.readFileSync(file.localPath),
-  }));
+  // 先把内容读进内存、校验文件名：有问题就当场失败，不要先在远端建好目录再报错
+  const prepared = files.map((file) => {
+    assertRelativePath(file.fileName);
+    return { name: file.fileName, content: fs.readFileSync(file.localPath) };
+  });
   await createRemoteDir(client, remoteDir, owner, limit);
+  const subdirs = [...new Set(prepared.map((file) => subdirOf(file.name)).filter((dir) => dir !== ''))];
+  if (subdirs.length > 0) {
+    const made = await execWithClient(
+      client,
+      `mkdir -p ${subdirs.map((dir) => shellQuote(`${remoteDir}/${dir}`)).join(' ')}`,
+      limit,
+    );
+    if (made.code !== 0) throw new Error(`远端子目录创建失败（mkdir 退出码 ${made.code}）`);
+  }
   /** @type {UploadResult[]} */
   const results = [];
   const total = prepared.reduce((sum, file) => sum + file.content.length, 0);
@@ -272,11 +216,4 @@ const uploadFiles = async (client, remoteDir, files, owner, timeoutMs, onProgres
   return results;
 };
 
-module.exports = {
-  remoteDirNameOf,
-  assertTrustedDir,
-  createRemoteDir,
-  writeRemoteFile,
-  upload,
-  uploadFiles,
-};
+module.exports = { writeRemoteFile, upload, uploadFiles };

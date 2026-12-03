@@ -2,8 +2,8 @@
 /**
  * @file 热更新页（页签 hot）的根组件：三个步骤 + 执行日志 + 生产环境确认框
  *
- * 交互主线是「选一个文件 → 其余自动带出 → 点一次完成」，页面分三步：
- * ① 选文件（拖拽 / 点击选择 / 粘贴路径后回车）；② 目标节点（选完文件自动探测）；
+ * 交互主线是「选文件（可一次选同一个模块的多个）→ 其余自动带出 → 点一次完成」，页面分三步：
+ * ① 选文件（拖拽 / 点击选择 / 粘贴路径后回车，都是追加进列表）；② 目标节点（选完文件自动探测）；
  * ③ 执行（拦截 → 编译上传 → 生产环境确认 → 逐节点替换）。
  * 未选文件时 ②③ 两区置灰；没有服务器或没有项目时给出到对应页添加的引导。
  *
@@ -69,7 +69,7 @@ const guide = computed<{ readonly text: string; readonly tab: 'servers' | 'proje
 /** 确认框展示的只读快照：与 confirmExecute 实际执行的目标完全一致 */
 const confirmServerCount = computed(() => hot.confirmation.value?.servers.length ?? 0);
 const confirmNodeCount = computed(() => hot.confirmation.value?.targets.length ?? 0);
-const confirmClassName = computed(() => hot.confirmation.value?.className ?? '');
+const confirmClassNames = computed(() => hot.confirmation.value?.classNames ?? []);
 const confirmClassCount = computed(() => hot.confirmation.value?.classCount ?? 0);
 const confirmProdServerNames = computed(() =>
   (hot.confirmation.value?.servers ?? [])
@@ -133,21 +133,21 @@ onMounted(() => {
         <div class="step-head">
           <span class="step-no">1</span>
           <span class="step-title">选择 Java 文件</span>
+          <span class="step-hint">可一次选同一个模块的多个文件</span>
         </div>
         <FilePicker
-          :file-path="hot.filePath.value"
+          :files="hot.files.value"
           :file-error="hot.fileError.value"
-          :has-file="hot.hasFile.value"
           :project-name="hot.project.value?.name ?? ''"
           :module-name="hot.moduleName.value"
-          :class-name="hot.className.value"
-          :class-files="hot.classFiles.value.map((item) => item.name)"
+          :class-files="hot.classFiles.value"
           :major-version="hot.majorVersion.value"
           :major-java-version="majorJavaVersion"
           :disabled="hot.locked.value"
           @pick="hot.pick"
           @drop="hot.drop"
           @submit="hot.submit"
+          @remove="hot.removeFile"
         />
       </section>
 
@@ -183,8 +183,9 @@ onMounted(() => {
       </section>
     </div>
 
-    <!-- ③ 执行：固定在面板底部，日志区在内部滚动，不再撑高整个页面 -->
-    <section class="step step-execute" :class="{ dim: !hot.hasFile.value }">
+    <!-- ③ 执行：固定在面板底部，日志区在内部滚动，不再撑高整个页面。
+         日志还是空的时候这一区收窄（quiet），把高度让给上面的节点列表 -->
+    <section class="step step-execute" :class="{ dim: !hot.hasFile.value, quiet: hot.logs.value.length === 0 }">
       <div class="step-head">
         <span class="step-no">3</span>
         <span class="step-title">执行</span>
@@ -236,7 +237,7 @@ onMounted(() => {
     <!-- 生产环境确认框 -->
     <DiffConfirm
       v-if="hot.confirmVisible.value"
-      :class-name="confirmClassName"
+      :class-names="confirmClassNames"
       :class-count="confirmClassCount"
       :server-count="confirmServerCount"
       :node-count="confirmNodeCount"
@@ -276,6 +277,12 @@ onMounted(() => {
   flex: 0 0 170px;
   height: 170px;
   max-height: 170px;
+}
+/* 日志为空时（还没执行）日志框只留表头和一行「（空）」 */
+.step-execute.quiet .logbox.fill {
+  flex-basis: 64px;
+  height: 64px;
+  max-height: 64px;
 }
 
 /* 引导条：没有服务器 / 没有项目时提示去哪一页添加 */

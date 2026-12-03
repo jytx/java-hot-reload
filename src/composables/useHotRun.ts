@@ -1,12 +1,13 @@
 /**
  * @file 热更新页的状态机（组合式函数）：对外只暴露状态与动作，组件不碰 window.services
  *
- * 交互主线是「选一个文件，其余自动带出，点一次完成」，所以本页的状态集中在这里。
- * 实现拆成三个模块，各管一段，都在本目录下：
+ * 交互主线是「选文件（可一次选同一个模块的多个），其余自动带出，点一次完成」，所以本页的状态集中在这里。
+ * 实现拆成几个模块，各管一段，都在本目录下：
  * - useHotRun.ts（本文件）：状态、派生状态与对外接口；
- * - useHotRun.probe.ts：选文件 → 识别项目与模块 → 探测目标节点；
+ * - useHotRun.probe.ts：识别与探测的核心（维护文件列表、认出项目与模块、探测目标节点）；
+ *   hot/probe-entries.ts：包在核心之上的用户入口（对话框 / 拖拽 / 粘贴 / 自动填入 / 重新探测）；
  * - useHotRun.execute.ts：重新识别目标 → 拦截 → prepare → （生产环境确认）→ execute → 记台账。
- * 再往下的小段（节点勾选、中止规则、台账写入、替换收尾）在 hot/ 子目录；
+ * 再往下的小段（节点勾选、文件列表的合并规则、中止规则、台账写入、替换收尾）在 hot/ 子目录；
  * 纯规则与文案格式化在 src/components/hot/hot-rules.ts 与 hot-format.ts。
  *
  * 状态与事件订阅都放在模块级而不是组件里：页签切换会卸载 HotPanel（App.vue 用 :key="tab"），
@@ -18,8 +19,9 @@ import type { ModuleBinding, ProjectConfig } from '../types/config';
 import type { LogLine, ClassFileInfo, DiffSource, NodeResult } from '../types/run';
 import { onPluginEnter } from '../services/hot-client';
 import { selectionSummaryOf } from '../components/hot/hot-format';
-import { resetRunStateOf } from '../components/hot/hot-rules';
+import { EMPTY_HOT_TARGET, resetRunStateOf } from '../components/hot/hot-rules';
 import type {
+  HotFile,
   HotNode,
   HotPhase,
   HotState,
@@ -29,24 +31,30 @@ import type {
   RunResult,
   ServerProbe,
 } from '../components/hot/hot-rules';
-import { createExecuteActions } from './useHotRun.execute';
-import { createProbeActions } from './useHotRun.probe';
-import { createSelectionActions } from './hot/node-selection';
+import { createExecuteActions, type ExecuteActions } from './useHotRun.execute';
+import { createProbeActions, type ProbeActions } from './hot/probe-entries';
+import { createSelectionActions, type SelectionActions } from './hot/node-selection';
 
-/** useHotRun() 返回的热更新页状态与动作 */
-export interface HotRunStore {
-  /** 输入框里的路径 */
-  readonly filePath: Ref<string>;
+/**
+ * useHotRun() 返回的热更新页状态与动作。
+ * 动作不在这里重复声明：从三组动作接口里挑出来对外暴露，每个动作的说明只在定义处写一遍
+ */
+export interface HotRunStore extends
+  Pick<ProbeActions, 'pick' | 'drop' | 'submit' | 'removeFile' | 'reprobe'>,
+  Pick<SelectionActions, 'selectAll' | 'selectNone' | 'selectFirstOnly' | 'toggleNode' | 'toggleServer'>,
+  Pick<ExecuteActions, 'start' | 'confirmExecute' | 'cancelConfirm' | 'cancel' | 'retryUnfinished' | 'clearLogs'> {
+  /** 已选的文件（按加入的顺序；全部属于同一个模块） */
+  readonly files: Ref<HotFile[]>;
+  /** 已选文件的类全名，与 files 一一对应 */
+  readonly classNames: ComputedRef<string[]>;
   /** 文件不合法时的红字提示 */
   readonly fileError: Ref<string>;
   /** 模块没绑定到项目时的提示 */
   readonly moduleNotice: Ref<string>;
-  /** 识别出的项目 */
+  /** 已选文件共同归属的项目 */
   readonly project: ComputedRef<ProjectConfig | null>;
-  /** 识别出的模块绑定 */
+  /** 已选文件共同归属的模块绑定 */
   readonly module: ComputedRef<ModuleBinding | null>;
-  /** 识别出的类全名 */
-  readonly className: ComputedRef<string>;
   /** 识别出的模块目录 */
   readonly moduleName: ComputedRef<string>;
   /** 各服务器的探测结果 */
@@ -61,7 +69,7 @@ export interface HotRunStore {
   readonly classFiles: Ref<ClassFileInfo[]>;
   /** 产物的主版本号 */
   readonly majorVersion: Ref<number | null>;
-  /** 各生产服务器的差异源 */
+  /** 各生产服务器、各个类的差异源 */
   readonly diffs: Ref<DiffSource[]>;
   /** 生产环境确认框是否显示 */
   readonly confirmVisible: Ref<boolean>;
@@ -73,7 +81,7 @@ export interface HotRunStore {
   readonly ledgerSaved: Ref<boolean>;
   /** 流水线四个阶段的状态 */
   readonly stages: Ref<PipelineStages>;
-  /** 文件是否已被接受（已选中并解析通过） */
+  /** 文件是否已被接受（列表里有文件且都合法） */
   readonly hasFile: ComputedRef<boolean>;
   /** 是否正在执行（执行中按钮变「中止」） */
   readonly running: ComputedRef<boolean>;
@@ -94,39 +102,6 @@ export interface HotRunStore {
    * 订阅跟模块级状态常驻，组件卸载时不调用（调了的话人不在本页时日志与节点结果就丢了）
    */
   dispose(): void;
-  /** 用户点了「点击选择文件」 */
-  pick(): Promise<void>;
-  /** 用户拖了一个文件进来 */
-  drop(file: File): Promise<void>;
-  /** 用户在输入框里回车提交了路径 */
-  submit(path: string): Promise<void>;
-  /** 重新探测（强制连一次，忽略缓存） */
-  reprobe(): Promise<void>;
-  /** 全选节点 */
-  selectAll(): void;
-  /** 全不选节点 */
-  selectNone(): void;
-  /** 只留首个节点（灰度：先验一台，再全选） */
-  selectFirstOnly(): void;
-  /** 勾选 / 取消勾选某个节点 */
-  toggleNode(serverId: string, pid: number): void;
-  /** 勾选 / 取消勾选某台服务器的全部节点 */
-  toggleServer(serverId: string): void;
-  /** 一键热更新：拦截 → prepare → （生产环境确认）→ execute */
-  start(): Promise<void>;
-  /** 确认生产环境热更新 */
-  confirmExecute(): Promise<void>;
-  /** 取消生产环境确认，恢复可操作状态 */
-  cancelConfirm(): void;
-  /**
-   * 中止：替换阶段当前节点做完即停；
-   * 编译、上传与取差异没法中途打断，做完当前这一步就停，不进入节点替换
-   */
-  cancel(): void;
-  /** 重试未完成节点：用同一文件重新走一遍流程，只预选失败与未执行的节点 */
-  retryUnfinished(): Promise<void>;
-  /** 清空日志 */
-  clearLogs(): void;
   /** 清空页面状态（测试隔离与调试复位） */
   reset(): void;
 }
@@ -134,10 +109,10 @@ export interface HotRunStore {
 // ---- 模块级状态：任何组件调用 useHotRun() 拿到的都是同一份 ----
 
 const state: HotState = {
-  filePath: ref(''),
+  files: ref<HotFile[]>([]),
   fileError: ref(''),
   moduleNotice: ref(''),
-  target: ref<HotTarget>({ project: null, module: null, className: '', moduleName: '' }),
+  target: ref<HotTarget>(EMPTY_HOT_TARGET),
   probes: ref<ServerProbe[]>([]),
   nodes: ref<HotNode[]>([]),
   phase: ref<HotPhase>('idle'),
@@ -164,9 +139,9 @@ let enterRegistered = false;
 
 // ---- 派生状态 ----
 
-/** 文件是否已被接受（已选中并解析通过） */
+/** 文件是否已被接受（列表里有文件且都合法） */
 const hasFile: ComputedRef<boolean> = computed(
-  () => state.fileError.value === '' && state.filePath.value !== '',
+  () => state.files.value.length > 0 && state.fileError.value === '',
 );
 /** 是否正在执行（执行中按钮变「中止」） */
 const running: ComputedRef<boolean> = computed(
@@ -200,10 +175,10 @@ const canStart: ComputedRef<boolean> = computed(
 
 /** 清空页面状态：测试之间不会残留上一个用例的文件与批次 */
 const reset = (): void => {
-  state.filePath.value = '';
+  state.files.value = [];
+  state.target.value = EMPTY_HOT_TARGET;
   state.fileError.value = '';
   state.moduleNotice.value = '';
-  state.target.value = { project: null, module: null, className: '', moduleName: '' };
   resetRunStateOf(state);
   state.logs.value = [];
   executeActions.reset();
@@ -247,12 +222,12 @@ const dispose = (): void => {
  * @returns 状态与动作
  */
 export const useHotRun = (): HotRunStore => ({
-  filePath: state.filePath,
+  files: state.files,
+  classNames: computed(() => state.files.value.map((file) => file.className)),
   fileError: state.fileError,
   moduleNotice: state.moduleNotice,
   project: computed(() => state.target.value.project),
   module: computed(() => state.target.value.module),
-  className: computed(() => state.target.value.className),
   moduleName: computed(() => state.target.value.moduleName),
   probes: state.probes,
   nodes: state.nodes,
@@ -278,6 +253,7 @@ export const useHotRun = (): HotRunStore => ({
   pick: probeActions.pick,
   drop: probeActions.drop,
   submit: probeActions.submit,
+  removeFile: probeActions.removeFile,
   reprobe: probeActions.reprobe,
   selectAll: selectionActions.selectAll,
   selectNone: selectionActions.selectNone,

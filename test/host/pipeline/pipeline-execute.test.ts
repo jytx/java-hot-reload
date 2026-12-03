@@ -21,7 +21,7 @@ const DEFAULT_OPTIONS: ResponderOptions = {
   mkdirFailsOn: [],
   classNotLoaded: false,
   retransformFails: false,
-  jadFails: false,
+  dumpFails: false,
 };
 
 /**
@@ -43,8 +43,8 @@ const makeRequest = (rootPath: string, overrides: Record<string, unknown> = {}) 
     modules: [],
   },
   module: { id: 'm1', moduleDir: 'demo-order', processPattern: 'java.*demo-order', serverIds: ['s1'] },
-  javaFile: `${rootPath}/demo-order/src/main/java/com/x/A.java`,
-  className: 'com.x.A',
+  javaFiles: [`${rootPath}/demo-order/src/main/java/com/x/A.java`],
+  classNames: ['com.x.A'],
   servers: [makeServer({})],
   previewNodes: [],
   ...overrides,

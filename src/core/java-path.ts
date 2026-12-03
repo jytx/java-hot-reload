@@ -170,6 +170,15 @@ export type TargetIdentity =
   | { readonly ok: true; readonly target: IdentifiedTarget; readonly notice: string };
 
 /**
+ * 模块还没绑定到项目时的提示文案
+ * 选单个文件与维护文件列表两处都要这句，写在一起才不会走样
+ * @param target - 识别出的目标（只看项目与模块目录）
+ * @returns 提示文案
+ */
+export const moduleUnboundNoticeOf = (target: Pick<IdentifiedTarget, 'project' | 'moduleName'>): string =>
+  `模块「${target.moduleName}」还没有在项目「${target.project?.name ?? ''}」里绑定（需要进程特征与部署服务器），请到「项目」页配置`;
+
+/**
  * 由一条 .java 路径识别项目、模块与类
  *
  * 选文件、以及「项目配置改过之后重新识别」都走这一个函数，两处的规则才不会走样：
@@ -196,29 +205,22 @@ export const identifyTarget = (
   const parsed = parseJavaFileIn(filePath, matched.rootPath);
   if (!parsed.ok) return { ok: false, error: parsed.error };
   const binding = findModuleBinding(matched, parsed.info.moduleName);
-  const notice =
-    binding === null
-      ? `模块「${parsed.info.moduleName}」还没有在项目「${matched.name}」里绑定（需要进程特征与部署服务器），请到「项目」页配置`
-      : '';
-  return {
-    ok: true,
-    target: {
-      project: matched,
-      module: binding,
-      className: parsed.info.className,
-      moduleName: parsed.info.moduleName,
-    },
-    notice,
+  const target: IdentifiedTarget = {
+    project: matched,
+    module: binding,
+    className: parsed.info.className,
+    moduleName: parsed.info.moduleName,
   };
+  return { ok: true, target, notice: binding === null ? moduleUnboundNoticeOf(target) : '' };
 };
 
 /**
- * 绑定的指纹：项目、模块、进程特征、部署服务器任何一样变了指纹就变。
+ * 绑定的指纹：项目、模块目录、进程特征、部署服务器任何一样变了指纹就变。
  * 用来判断「页面上的节点列表还是不是这份绑定探测出来的」。
- * @param target - 识别出的目标
+ * @param target - 识别出的目标（只看项目与绑定）
  * @returns 指纹；没有识别出模块时为空串
  */
-export const bindingKeyOf = (target: IdentifiedTarget): string => {
+export const bindingKeyOf = (target: Pick<IdentifiedTarget, 'project' | 'module'>): string => {
   const binding = target.module;
   if (binding === null || target.project === null) return '';
   return [target.project.id, binding.moduleDir, binding.processPattern, ...binding.serverIds].join('|');

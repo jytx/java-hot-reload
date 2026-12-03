@@ -1,11 +1,11 @@
 /**
- * @file 远端 Arthas 操作（CommonJS，preload 侧）：探测、sc、jad、独立反编译、retransform、端口顺延
+ * @file 远端 Arthas 操作（CommonJS，preload 侧）：探测、sc、dump、独立反编译、retransform、端口顺延
  *
  * 行为以实施约定 §5.2 / §5.3 / §5.6 为准：
  * - 探测：一条只读命令拿到 ps 与各项环境标记（命令构造在 remote-script.js，解析在 probe-parse.js）；
  * - sc：取类实际所在的 classLoaderHash（每次重启都会变，不能写死）；
- * - jad：取内存里正在运行的字节码并反编译成源码（生产确认框的「服务器当前版本」）；
- * - 独立反编译：在远端单独起一个 JVM 用 HrDecompile 反编译上传的新 class（「本地新版本」）；
+ * - dump：把内存里正在运行的字节码原样落盘（生产确认框的「服务器当前版本」）；
+ * - 独立反编译：在远端单独起一个 JVM 用 HrDecompile 反编译指定的 class（落盘的当前版本与上传的新版本都走它）；
  * - retransform：按 classLoaderHash 批量替换 class 文件；
  * - 端口顺延：telnet 端口被别的进程占用时端口加 1 重试。
  *
@@ -16,12 +16,16 @@ const { execWithClient, withTempConnection } = require('../ssh/exec-channel.js')
 const parse = require('./parse.js');
 const probeParse = require('./probe-parse.js');
 const remoteScript = require('./remote-script.js');
+const { remoteRelativePathOf, simpleNameOf } = require('./class-files.js');
 
 /** 探测命令的超时（毫秒） */
 const PROBE_TIMEOUT_MS = 60000;
 
 /** 列出远端 Arthas 版本的超时（毫秒） */
 const VERSION_TIMEOUT_MS = 30000;
+
+/** 对目标节点执行一条 Arthas 命令（sc / dump / retransform）的超时上限（毫秒），含 arthas-boot 启动与 attach */
+const COMMAND_TIMEOUT_MS = 120000;
 
 /** telnet 端口冲突时的重试次数：端口加 1 重试，最多 3 次 */
 const MAX_PORT_RETRIES = 3;
@@ -202,33 +206,39 @@ const fetchClassLoaderHash = async (client, target, className) => {
 };
 
 /**
- * 用 jad 取目标进程当前正在运行的源码（生产确认框的「服务器当前版本」）
- * jad 失败时 arthas-boot 的退出码仍是 0，提示文字混在命令输出里：不认出来就会把报错当成源码，
- * 确认框里「服务器当前版本」显示的是一句报错，还被标成取差异成功。
+ * 把目标进程内存里正在运行的字节码落盘（Arthas dump），返回落盘的 class 文件路径。
+ * dump 失败时 arthas-boot 的退出码仍是 0，提示还打在 Affect 行之后（取命令输出时会被截掉），
+ * 只能从完整输出里认；按相对路径找不到文件同样按失败处理。
  * @param {import('../ssh/exec.js').SshClient} client - 已 ready 的 Client
  * @param {ArthasTarget} target - 目标节点
  * @param {string} className - 类全名
  * @param {string} classLoaderHash - classLoaderHash
- * @returns {Promise<string>} 反编译出来的源码
- * @throws {Error} arthas-boot 自己失败，或 jad 给出了失败提示
+ * @param {string} dumpDir - 落盘目录的绝对路径
+ * @returns {Promise<string>} 落盘的 class 文件的绝对路径
  */
-const jadSource = async (client, target, className, classLoaderHash) => {
-  const result = await runArthasCommand(
+const dumpRunningClass = async (client, target, className, classLoaderHash, dumpDir) => {
+  const relativePath = remoteRelativePathOf(className, `${simpleNameOf(className)}.class`);
+  const dumped = await runArthasCommand(
     client,
     target,
-    remoteScript.jadCommand(classLoaderHash, className),
+    remoteScript.dumpCommand(classLoaderHash, className, dumpDir),
   );
-  const output = parse.extractCommandOutput(result.stdout);
-  if (output === null) {
-    throw new Error(arthasFailureOf(`${result.stdout}\n${result.stderr}`));
-  }
-  const failure = parse.parseJadFailure(output);
-  if (failure !== null) throw new Error(`jad 反编译失败：${failure}`);
-  return parse.normalizeSource(output);
+  const fullOutput = `${dumped.stdout}\n${dumped.stderr}`;
+  if (parse.extractCommandOutput(dumped.stdout) === null) throw new Error(arthasFailureOf(fullOutput));
+  const failure = parse.parseDumpFailure(fullOutput);
+  if (failure !== null) throw new Error(`dump 失败：${failure}`);
+  const found = await execWithClient(
+    client,
+    remoteScript.findDumpedCommand(dumpDir, relativePath),
+    target.timeoutMs,
+  );
+  const dumpedPath = parse.normalize(found.stdout).trim();
+  if (dumpedPath === '') throw new Error(`dump 没有落盘 ${relativePath}`);
+  return dumpedPath;
 };
 
 /**
- * 独立反编译：在远端单独起一个 JVM，用 HrDecompile 反编译上传目录里的新 class
+ * 独立反编译：在远端单独起一个 JVM，用 HrDecompile 反编译指定的 class 文件
  * @param {import('../ssh/exec.js').SshClient} client - 已 ready 的 Client
  * @param {DecompileParams} params - 参数
  * @returns {Promise<string>} 反编译出来的源码
@@ -275,13 +285,14 @@ const retransformClass = async (client, target, classLoaderHash, classPaths) => 
 module.exports = {
   PROBE_TIMEOUT_MS,
   VERSION_TIMEOUT_MS,
+  COMMAND_TIMEOUT_MS,
   MAX_PORT_RETRIES,
   arthasFailureOf,
   probe,
   resolveArthasVersion,
   runArthasCommand,
   fetchClassLoaderHash,
-  jadSource,
+  dumpRunningClass,
   decompileClass,
   retransformClass,
 };

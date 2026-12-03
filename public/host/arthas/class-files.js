@@ -3,21 +3,29 @@
  *
  * 两件事：
  * 1. 收集产物：target/classes 下的主 class 与它的内部类（X.class、X$1.class…）成组替换；
+ *    一次热更多个文件时按类逐个收集，每个产物带上它属于哪个类；
  * 2. 读 class 文件头的主版本号，与目标 JVM 的主版本号比对——
  *    高版本 class 推给 Java 8 节点会失败，必须在上传与替换之前拦住。
  *
- * 「哪些文件名算这个类的产物」是纯函数（classFileNamesOf），落盘读写是薄薄一层包装。
+ * 「哪些文件名算这个类的产物」「产物在上传目录里放哪」是纯函数（classFileNamesOf、remoteRelativePathOf），
+ * 落盘读写是薄薄一层包装。
  */
 
 const fs = require('fs');
 const path = require('path');
 
 /**
- * 编译产物（结构见 src/types/run.ts 的 ClassFileInfo）
- * @typedef {object} CollectedClassFile
+ * 一个 class 文件（落盘读写层只认这三样）
+ * @typedef {object} ClassFileCore
  * @property {string} name 文件名（X.class / X$1.class）
  * @property {string} path 本地绝对路径
  * @property {number} size 字节数
+ */
+
+/**
+ * 编译产物（结构见 src/types/run.ts 的 ClassFileInfo）：
+ * 在 ClassFileCore 之上多一个 className —— 这个 class 属于哪个类（一次热更多个文件时，一批产物来自多个类）
+ * @typedef {ClassFileCore & {className: string}} CollectedClassFile
  */
 
 /** class 文件的魔数 CAFEBABE */
@@ -61,7 +69,7 @@ const classesDirOf = (rootPath, moduleDir) => path.join(rootPath, moduleDir, 'ta
 /**
  * 收集编译产物的结果
  * @typedef {object} CollectedArtifacts
- * @property {CollectedClassFile[]} files 这一轮编译出来的产物（主 class 在前，内部类按名字排）
+ * @property {ClassFileCore[]} files 这一轮编译出来的产物（主 class 在前，内部类按名字排）
  * @property {string[]} staleNames 被当成上次编译残留而排除的文件名
  */
 
@@ -179,33 +187,37 @@ const isClassTooNew = (classMajorVersion, targetJavaMajorVersion) => {
   return classMajorVersion > maxClassMajorOf(targetJavaMajorVersion);
 };
 
-/**
- * 一次编译得到的产物信息
- * @typedef {object} CompileArtifacts
- * @property {CollectedClassFile[]} files 这一轮编译出来的产物
- * @property {number} majorVersion 主 class 的主版本号
- * @property {string} mainClassName 主 class 的文件名（X.class）
- * @property {string[]} staleNames 被当成上次编译残留而排除的文件名
- */
+/** 去掉重复的类名（保持首次出现的顺序）：同一个类被列两次就会收集两遍、上传两遍同名的文件 */
+const uniqueClassNames = (/** @type {string[]} */ classNames) => [...new Set(classNames)];
 
 /**
- * 收集一次编译的产物并校验主版本号（实施约定 §3.1 第 3 步）
+ * 一个 class 在上传目录里的相对路径：按包路径分子目录，如 com/x/A.class
+ * 不能全部平铺在上传目录里：不同包下的同名类（com.a.User 与 com.b.User）都是 User.class，平铺就会互相覆盖。
+ * retransform、dump、独立反编译都只看文件内容，不看文件名，按包路径放对它们没有影响。
+ * @param {string} className - 类全名
+ * @param {string} fileName - class 文件名（X.class / X$1.class）
+ * @returns {string} 相对于上传目录的路径
+ */
+const remoteRelativePathOf = (className, fileName) => {
+  const packagePath = packagePathOf(className);
+  return packagePath === '' ? fileName : `${packagePath}/${fileName}`;
+};
+
+/**
+ * 收集一个类的产物并校验主版本号（实施约定 §3.1 第 3 步）
  * 主 class 必须存在；主版本号高于目标 JVM 时直接报错——class 是这一步刚编译出来的，
  * 渲染层在此之前拿不到它，「先拦截再替换」只能落在这里。
- * @param {string} rootPath - 工程根目录
- * @param {string} moduleDir - 模块目录（相对工程根目录）
+ * @param {string} baseDir - class 文件所在根目录（模块的 target/classes 或 javac 的输出目录）
  * @param {string} className - 类全名
  * @param {number | null} targetJavaMajorVersion - 目标 JVM 的 Java 主版本号；null 表示没探测过，跳过校验
- * @param {string} [classesDir] - class 文件所在根目录；不给就用模块的 target/classes
- *   （javac 精确编译的产物在 target/hot-reload-classes 下，这时要传进来）
- * @returns {Promise<CompileArtifacts>} 产物信息
+ * @returns {Promise<{files: CollectedClassFile[], majorVersion: number, staleNames: string[]}>}
+ *   这个类的产物（每个带 className）、主 class 的主版本号、残留的文件名
  * @throws {Error} 找不到编译产物，或 class 主版本号高于目标 JVM
  */
-const collectArtifactsOf = async (rootPath, moduleDir, className, targetJavaMajorVersion, classesDir) => {
+const collectOneClass = async (baseDir, className, targetJavaMajorVersion) => {
   const simpleName = simpleNameOf(className);
-  const baseDir = classesDir === undefined ? classesDirOf(rootPath, moduleDir) : classesDir;
   const packageDir = path.join(baseDir, packagePathOf(className));
-  /** @type {CollectedClassFile[]} */
+  /** @type {ClassFileCore[]} */
   let files = [];
   /** @type {string[]} */
   let staleNames = [];
@@ -223,10 +235,47 @@ const collectArtifactsOf = async (rootPath, moduleDir, className, targetJavaMajo
   // 高版本 class 推给 Java 8 节点会失败，必须在上传与替换之前拦住
   if (isClassTooNew(majorVersion, targetJavaMajorVersion)) {
     throw new Error(
-      `编译产物的 class 主版本号 ${majorVersion} 高于目标 JVM（Java ${targetJavaMajorVersion}），请用对应版本的 JDK 编译`,
+      `类 ${className} 的 class 主版本号 ${majorVersion} 高于目标 JVM（Java ${targetJavaMajorVersion}），请用对应版本的 JDK 编译`,
     );
   }
-  return { files, majorVersion, mainClassName, staleNames };
+  return {
+    files: files.map((file) => ({ ...file, className })),
+    majorVersion,
+    staleNames,
+  };
+};
+
+/**
+ * 一次编译得到的产物信息
+ * @typedef {object} CompileArtifacts
+ * @property {CollectedClassFile[]} files 这一轮编译出来的产物（每个带所属的类）
+ * @property {number} majorVersion 全部产物里最高的 class 主版本号
+ * @property {string[]} staleNames 被当成上次编译残留而排除的文件名
+ */
+
+/**
+ * 收集一次编译的产物并校验主版本号：按类逐个收集，哪个类出了问题就在报错里点名
+ * @param {string} rootPath - 工程根目录
+ * @param {string} moduleDir - 模块目录（相对工程根目录）
+ * @param {string[]} classNames - 要热更的类全名（一次热更多个文件时有多个）
+ * @param {number | null} targetJavaMajorVersion - 目标 JVM 的 Java 主版本号；null 表示没探测过，跳过校验
+ * @param {string} [classesDir] - class 文件所在根目录；不给就用模块的 target/classes
+ *   （javac 精确编译的产物在 target/hot-reload-classes 下，这时要传进来）
+ * @returns {Promise<CompileArtifacts>} 产物信息
+ * @throws {Error} 没有指定类、找不到编译产物，或 class 主版本号高于目标 JVM
+ */
+const collectArtifactsOf = async (rootPath, moduleDir, classNames, targetJavaMajorVersion, classesDir) => {
+  const names = uniqueClassNames(classNames);
+  if (names.length === 0) throw new Error('没有指定要热更新的类');
+  const baseDir = classesDir === undefined ? classesDirOf(rootPath, moduleDir) : classesDir;
+  // 按类逐个收集；哪个类出了问题（找不到产物、主版本号过高）就在它自己的报错里点名
+  const collected = [];
+  for (const className of names) collected.push(await collectOneClass(baseDir, className, targetJavaMajorVersion));
+  return {
+    files: collected.flatMap((item) => item.files),
+    majorVersion: Math.max(...collected.map((item) => item.majorVersion)),
+    staleNames: collected.flatMap((item) => item.staleNames),
+  };
 };
 
 module.exports = {
@@ -238,6 +287,8 @@ module.exports = {
   classFileNamesOf,
   splitStaleClassFiles,
   collectClassFiles,
+  uniqueClassNames,
+  remoteRelativePathOf,
   collectArtifactsOf,
   majorVersionOf,
   readMajorVersion,

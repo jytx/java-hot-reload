@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_MOCK_OPTIONS } from '../../src/dev/mock-config';
 import { installMockHost, installMockHostFromUrl, type MockHost } from '../../src/dev/mock-host';
 import { MOCK_JAVA_FILE, MOCK_PROJECT_ROOT, MOCK_SERVER_IDS } from '../../src/dev/mock-data';
-import { STORAGE_KEYS, loadLastFile, loadLedger, loadProjects, loadServers } from '../../src/core/storage';
+import { STORAGE_KEYS, loadLastFiles, loadLedger, loadProjects, loadServers } from '../../src/core/storage';
 import { matchProcesses } from '../../src/core/process-match';
 import { useNav } from '../../src/composables/useNav';
 import type { OpenDialogOptions } from '../../src/types/host';
@@ -75,7 +75,7 @@ describe('安装', () => {
       ['demo-order', true],
     ]);
     expect(ledger[0].nodes.map((node) => node.status)).toEqual(['ok', 'ok', 'ok', 'failed', 'skipped']);
-    expect(loadLastFile()).toBe('');
+    expect(loadLastFiles()).toEqual([]);
   });
 
   it('prod=1：生产服务器绑进模块并预装 Arthas，生产确认框那条链路不用先去别的页面配置', async () => {
@@ -217,8 +217,8 @@ describe('services', () => {
         targetJavaMajorVersion: 8,
         project,
         module: project.modules[0],
-        javaFile: MOCK_JAVA_FILE,
-        className: 'com.example.demo.order.service.SaleOrderService',
+        javaFiles: [MOCK_JAVA_FILE],
+        classNames: ['com.example.demo.order.service.SaleOrderService'],
         servers,
         previewNodes: [],
       }),

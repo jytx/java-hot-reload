@@ -61,31 +61,36 @@ const pickFor = (dialog: OpenDialogOptions, options: MockOptions): string[] | un
  * @param storage - dbStorage 的底层 Map
  * @returns 装到 window.utools 上的对象
  */
-const createMockHostApi = (options: MockOptions, storage: Map<string, unknown>): MockHostApi => ({
-  dbStorage: {
-    getItem: (key: string): unknown => storage.get(key) ?? null,
-    setItem: (key: string, value: unknown): void => {
-      storage.set(key, value);
+const createMockHostApi = (options: MockOptions, storage: Map<string, unknown>): MockHostApi => {
+  /** 已经被「拖进来」过几个文件：一次拖多个时，它们依次对应 pick 参数里的各个路径 */
+  let droppedCount = 0;
+  return {
+    dbStorage: {
+      getItem: (key: string): unknown => storage.get(key) ?? null,
+      setItem: (key: string, value: unknown): void => {
+        storage.set(key, value);
+      },
+      removeItem: (key: string): void => {
+        storage.delete(key);
+      },
     },
-    removeItem: (key: string): void => {
-      storage.delete(key);
+    setExpendHeight: (height: number): void => {
+      console.info(`${LOG_TAG} setExpendHeight(${height})`);
     },
-  },
-  setExpendHeight: (height: number): void => {
-    console.info(`${LOG_TAG} setExpendHeight(${height})`);
-  },
-  showNotification: (body: string): void => {
-    console.info(`${LOG_TAG} 系统通知：${body}`);
-  },
-  copyText: (text: string): boolean => {
-    console.info(`${LOG_TAG} 复制到剪贴板：${text}`);
-    return true;
-  },
-  showOpenDialog: (dialog: OpenDialogOptions): string[] | undefined => pickFor(dialog, options),
-  getPathForFile: (_file: File): string => options.pickFiles[0] ?? '',
-  shellOpenPath: (_fullPath: string): ShellOpenResult => ({ success: true }),
-  shellShowItemInFolder: (_fullPath: string): void => {},
-});
+    showNotification: (body: string): void => {
+      console.info(`${LOG_TAG} 系统通知：${body}`);
+    },
+    copyText: (text: string): boolean => {
+      console.info(`${LOG_TAG} 复制到剪贴板：${text}`);
+      return true;
+    },
+    showOpenDialog: (dialog: OpenDialogOptions): string[] | undefined => pickFor(dialog, options),
+    // 拖进来的文件依次取 pick 参数里的路径：第 1 个文件是 pick 的第 1 个值，以此类推；拖得比预置的多时取不到路径
+    getPathForFile: (): string => options.pickFiles[droppedCount++] ?? '',
+    shellOpenPath: (_fullPath: string): ShellOpenResult => ({ success: true }),
+    shellShowItemInFolder: (_fullPath: string): void => {},
+  };
+};
 
 /** 探测失败（fail=probe）时的报错文案 */
 const PROBE_ERROR = '探测失败：连接 192.168.1.101:22 超时（30000 毫秒）';
@@ -160,7 +165,7 @@ export const installMockHost = (options: MockOptions): MockHost => {
     [STORAGE_KEYS.servers, JSON.stringify(servers)],
     [STORAGE_KEYS.projects, JSON.stringify(projects)],
     [STORAGE_KEYS.ledger, JSON.stringify(options.empty ? [] : createMockLedger(Date.now()))],
-    [STORAGE_KEYS.last, JSON.stringify('')],
+    [STORAGE_KEYS.last, JSON.stringify([])],
   ]);
   const services = createMockServices(options, installed);
   const utools = createMockHostApi(options, storage);

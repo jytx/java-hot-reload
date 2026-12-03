@@ -27,7 +27,7 @@ let panel: VueWrapper | null = null;
 beforeEach(() => {
   useHotRun().reset();
   host = installHotHost();
-  useConfig().saveLastFile('');
+  useConfig().saveLastFiles([]);
 });
 
 afterEach(() => {
@@ -137,7 +137,7 @@ describe('事件订阅常驻', () => {
     callback({ code: '', type: 'text', payload: '' });
     await flushPromises();
 
-    expect(useHotRun().filePath.value).toBe(SAMPLE);
+    expect(useHotRun().files.value.map((file) => file.path)).toEqual([SAMPLE]);
   });
 });
 

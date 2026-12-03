@@ -8,14 +8,15 @@ import {
   parseProjects,
   parseLedger,
   parseLastFile,
+  parseLastFiles,
   loadServers,
   loadProjects,
   loadLedger,
-  loadLastFile,
+  loadLastFiles,
   saveServers,
   saveProjects,
   saveLedger,
-  saveLastFile,
+  saveLastFiles,
 } from '../../src/core/storage';
 import { DEFAULT_MVN_ARGS } from '../../src/types/config';
 import { makeLedgerRecord, makeModule, makeNodeResult, makeProject, makeServer, makeTargetProcess, installDbStorageMock } from '../helpers';
@@ -154,13 +155,31 @@ describe('parseLedger', () => {
     ];
     expect(parseLedger(JSON.parse(JSON.stringify(ledger)))).toEqual(ledger);
   });
+
+  it('旧记录只有一个 className 字段：迁进 classNames，一次热更多个文件的新记录原样读出', () => {
+    // 旧版本的落库形态（脏字段写在普通对象字面量里，交给接受 unknown 的 parseLedger）
+    const legacy = { ...makeLedgerRecord({}), className: 'com.x.A', classNames: undefined };
+    expect(parseLedger([legacy])[0].classNames).toEqual(['com.x.A']);
+    // 新旧字段都有时以新字段为准；两个都没有时是空列表
+    expect(parseLedger([{ ...legacy, classNames: ['com.x.A', 'com.x.B'] }])[0].classNames).toEqual(['com.x.A', 'com.x.B']);
+    expect(parseLedger([{ ...makeLedgerRecord({}), classNames: [] }])[0].classNames).toEqual([]);
+    expect(parseLedger([{ ...makeLedgerRecord({}), classNames: ['com.x.A', 7, null] }])[0].classNames).toEqual(['com.x.A']);
+  });
 });
 
-describe('parseLastFile', () => {
-  it('字符串原样返回，其它类型视为没有', () => {
+describe('parseLastFile / parseLastFiles', () => {
+  it('单个路径：字符串原样返回，其它类型视为没有', () => {
     expect(parseLastFile('/a/B.java')).toBe('/a/B.java');
     expect(parseLastFile(42)).toBe('');
     expect(parseLastFile(null)).toBe('');
+  });
+
+  it('路径列表：数组取其中的字符串；旧版本的单个路径按只有一个文件处理', () => {
+    expect(parseLastFiles(['/a/B.java', '/a/C.java'])).toEqual(['/a/B.java', '/a/C.java']);
+    expect(parseLastFiles(['/a/B.java', 7, null])).toEqual(['/a/B.java']);
+    expect(parseLastFiles('/a/B.java')).toEqual(['/a/B.java']);
+    expect(parseLastFiles('')).toEqual([]);
+    expect(parseLastFiles(null)).toEqual([]);
   });
 });
 
@@ -188,7 +207,7 @@ describe('load* / save*（内存版 dbStorage）', () => {
     expect(loadServers()).toEqual([]);
     expect(loadProjects()).toEqual([]);
     expect(loadLedger()).toEqual([]);
-    expect(loadLastFile()).toBe('');
+    expect(loadLastFiles()).toEqual([]);
   });
 
   it('四个 key 都以 JSON 字符串落库，读回与写入一致', () => {
@@ -199,23 +218,29 @@ describe('load* / save*（内存版 dbStorage）', () => {
     saveServers(servers);
     saveProjects(projects);
     saveLedger(ledger);
-    saveLastFile('/a/B.java');
+    saveLastFiles(['/a/B.java', '/a/C.java']);
 
     expect(storage.get(STORAGE_KEYS.servers)).toBe(JSON.stringify(servers));
     expect(storage.get(STORAGE_KEYS.projects)).toBe(JSON.stringify(projects));
     expect(storage.get(STORAGE_KEYS.ledger)).toBe(JSON.stringify(ledger));
-    expect(storage.get(STORAGE_KEYS.last)).toBe(JSON.stringify('/a/B.java'));
+    expect(storage.get(STORAGE_KEYS.last)).toBe(JSON.stringify(['/a/B.java', '/a/C.java']));
     expect(loadServers()).toEqual(servers);
     expect(loadProjects()).toEqual(projects);
     expect(loadLedger()).toEqual(ledger);
-    expect(loadLastFile()).toBe('/a/B.java');
+    expect(loadLastFiles()).toEqual(['/a/B.java', '/a/C.java']);
 
-    saveLastFile('');
-    expect(loadLastFile()).toBe('');
+    saveLastFiles([]);
+    expect(loadLastFiles()).toEqual([]);
   });
 
-  it('loadLastFile 兼容裸路径形态（不是合法 JSON 时把原文当作路径）', () => {
+  it('loadLastFiles 兼容旧版本存的单个路径：JSON 字符串与裸路径都按只有一个文件处理', () => {
+    storage.set(STORAGE_KEYS.last, JSON.stringify('/a/B.java'));
+    expect(loadLastFiles()).toEqual(['/a/B.java']);
+    // 不是合法 JSON 时把原文当作路径
     storage.set(STORAGE_KEYS.last, '/a/B.java');
-    expect(loadLastFile()).toBe('/a/B.java');
+    expect(loadLastFiles()).toEqual(['/a/B.java']);
+    // 宿主已经反序列化过的数组形态
+    storage.set(STORAGE_KEYS.last, ['/a/B.java', '/a/C.java']);
+    expect(loadLastFiles()).toEqual(['/a/B.java', '/a/C.java']);
   });
 });

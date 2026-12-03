@@ -1,5 +1,5 @@
 /**
- * @file javac 精确编译的单测：版本号、编码、classpath、命令拼装
+ * @file javac 精确编译的单测：版本号、编码、与 mvn 对齐的编译参数（-parameters、调试信息）、classpath、命令拼装
  */
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   cleanOutputDir,
+  debugArgsOf,
   encodingOf,
   javaMajorOfHome,
   javacCommandOf,
@@ -27,6 +28,15 @@ const makeProject = (pomContent: string): { root: string; moduleDir: string } =>
   writeFileSync(join(root, moduleDir, 'pom.xml'), pomContent, 'utf8');
   return { root, moduleDir };
 };
+
+/**
+ * 造一段真实形态的编译插件配置：带 artifactId 的 <plugin> 块
+ * @param configuration - <configuration> 里的内容
+ * @returns pom 文本
+ */
+const pomWithCompiler = (configuration: string): string =>
+  `<project><build><plugins><plugin><groupId>org.apache.maven.plugins</groupId>` +
+  `<artifactId>maven-compiler-plugin</artifactId><configuration>${configuration}</configuration></plugin></plugins></build></project>`;
 
 describe('sourceVersionOf', () => {
   it('JDK 8 用 1.8，其它用主版本号本身', () => {
@@ -73,9 +83,12 @@ describe('encodingOf', () => {
 
 describe('parametersEnabledOf', () => {
   it('pom 里开了 <parameters>true</parameters> 就要带上 -parameters', () => {
-    const { root, moduleDir } = makeProject(
-      '<project><build><plugins><plugin><configuration><parameters>true</parameters></configuration></plugin></plugins></build></project>',
-    );
+    const { root, moduleDir } = makeProject(pomWithCompiler('<parameters>true</parameters>'));
+    expect(parametersEnabledOf(join(root, moduleDir, 'pom.xml'))).toBe(true);
+  });
+
+  it('用属性写（maven.compiler.parameters）也一样认', () => {
+    const { root, moduleDir } = makeProject('<project><properties><maven.compiler.parameters>true</maven.compiler.parameters></properties></project>');
     expect(parametersEnabledOf(join(root, moduleDir, 'pom.xml'))).toBe(true);
   });
 
@@ -83,6 +96,65 @@ describe('parametersEnabledOf', () => {
     const { root, moduleDir } = makeProject('<project></project>');
     expect(parametersEnabledOf(join(root, moduleDir, 'pom.xml'))).toBe(false);
     expect(parametersEnabledOf('/nonexistent/pom.xml')).toBe(false);
+  });
+
+  it('别的插件里的同名配置项不算', () => {
+    const { root, moduleDir } = makeProject(
+      '<project><build><plugins><plugin><artifactId>maven-surefire-plugin</artifactId><configuration><parameters>true</parameters></configuration></plugin></plugins></build></project>',
+    );
+    expect(parametersEnabledOf(join(root, moduleDir, 'pom.xml'))).toBe(false);
+  });
+});
+
+describe('debugArgsOf（调试信息与 mvn 对齐）', () => {
+  it('默认带 -g：maven-compiler-plugin 默认 debug=true，javac 自己的默认值没有局部变量表', () => {
+    const { root, moduleDir } = makeProject('<project></project>');
+    expect(debugArgsOf(join(root, moduleDir, 'pom.xml'))).toEqual(['-g']);
+    // pom 读不到也按 mvn 的默认值来
+    expect(debugArgsOf('/nonexistent/pom.xml')).toEqual(['-g']);
+  });
+
+  it('pom 里写了编译插件但没动 debug，照样是 -g', () => {
+    const { root, moduleDir } = makeProject(pomWithCompiler('<source>1.8</source>'));
+    expect(debugArgsOf(join(root, moduleDir, 'pom.xml'))).toEqual(['-g']);
+  });
+
+  it('<debug>false</debug>：不带，用 javac 的默认值', () => {
+    const { root, moduleDir } = makeProject(pomWithCompiler('<debug>false</debug>'));
+    expect(debugArgsOf(join(root, moduleDir, 'pom.xml'))).toEqual([]);
+  });
+
+  it('<debuglevel> 指定了级别就只带那些：-g:<级别>', () => {
+    const { root, moduleDir } = makeProject(pomWithCompiler('<debuglevel>source,lines</debuglevel>'));
+    expect(debugArgsOf(join(root, moduleDir, 'pom.xml'))).toEqual(['-g:source,lines']);
+  });
+
+  it('<debuglevel>none</debuglevel> 不带', () => {
+    const { root, moduleDir } = makeProject(pomWithCompiler('<debuglevel>none</debuglevel>'));
+    expect(debugArgsOf(join(root, moduleDir, 'pom.xml'))).toEqual([]);
+  });
+
+  it('用属性写（maven.compiler.debug / debuglevel）也一样认', () => {
+    const off = makeProject('<project><properties><maven.compiler.debug>false</maven.compiler.debug></properties></project>');
+    expect(debugArgsOf(join(off.root, off.moduleDir, 'pom.xml'))).toEqual([]);
+
+    const narrowed = makeProject('<project><properties><maven.compiler.debuglevel>lines,vars</maven.compiler.debuglevel></properties></project>');
+    expect(debugArgsOf(join(narrowed.root, narrowed.moduleDir, 'pom.xml'))).toEqual(['-g:lines,vars']);
+  });
+
+  it('别的插件里的 <debug> 不影响编译', () => {
+    const { root, moduleDir } = makeProject(
+      '<project><build><plugins><plugin><artifactId>maven-surefire-plugin</artifactId><configuration><debug>false</debug></configuration></plugin></plugins></build></project>',
+    );
+    expect(debugArgsOf(join(root, moduleDir, 'pom.xml'))).toEqual(['-g']);
+  });
+
+  it('插件配置块里写的优先于属性', () => {
+    const { root, moduleDir } = makeProject(
+      '<project><properties><maven.compiler.debuglevel>lines</maven.compiler.debuglevel></properties>' +
+        '<build><plugins><plugin><artifactId>maven-compiler-plugin</artifactId><configuration><debuglevel>source,lines,vars</debuglevel></configuration></plugin></plugins></build></project>',
+    );
+    expect(debugArgsOf(join(root, moduleDir, 'pom.xml'))).toEqual(['-g:source,lines,vars']);
   });
 });
 
@@ -105,6 +177,8 @@ describe('javacCommandOf', () => {
     expect(command.args).toContain('1.8');
     expect(command.args).toContain('-target');
     expect(command.args).toContain('1.8');
+    // 调试信息默认与 mvn 一致（-g）
+    expect(command.args).toContain('-g');
     // 模块自己的 target/classes 也要进 classpath：同模块其它类从那里取
     expect(command.args[command.args.indexOf('-cp') + 1]).toBe(
       `/deps/a.jar:/deps/b.jar:${join(root, moduleDir, 'target', 'classes')}`,
@@ -116,9 +190,7 @@ describe('javacCommandOf', () => {
   });
 
   it('pom 里开了 parameters 时带上 -parameters：少了它 Spring 的 @Value 按参数名注入会拿不到值', () => {
-    const { root, moduleDir } = makeProject(
-      '<project><build><plugins><plugin><configuration><parameters>true</parameters></configuration></plugin></plugins></build></project>',
-    );
+    const { root, moduleDir } = makeProject(pomWithCompiler('<parameters>true</parameters>'));
     const command = javacCommandOf({
       project: { javaHome: '/jdk8', rootPath: root },
       moduleDir,
@@ -127,6 +199,19 @@ describe('javacCommandOf', () => {
       javaMajor: 8,
     });
     expect(command.args).toContain('-parameters');
+  });
+
+  it('pom 里关了 debug 时命令里不再有 -g', () => {
+    const { root, moduleDir } = makeProject(pomWithCompiler('<debug>false</debug>'));
+    const command = javacCommandOf({
+      project: { javaHome: '/jdk8', rootPath: root },
+      moduleDir,
+      javaFiles: [join(root, moduleDir, 'src', 'main', 'java', 'A.java')],
+      classpath: '',
+      javaMajor: 8,
+    });
+    // 以 -g 开头的参数一个都没有（-g、-g:… 都算）
+    expect(command.args.filter((arg) => arg.startsWith('-g'))).toEqual([]);
   });
 
   it('classpath 为空时也带上模块自己的 target/classes', () => {

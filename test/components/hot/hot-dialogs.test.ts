@@ -11,18 +11,31 @@ import { useHotRun } from '../../../src/composables/useHotRun';
 import { useConfig } from '../../../src/composables/useConfig';
 import { installHotHost, SAMPLE } from '../../composables/use-hot-run.fixture';
 import { makeServer } from '../../helpers';
+import type { DiffSource } from '../../../src/types/run';
 
 const diffProps = {
-  className: 'com.x.A', classCount: 1, serverCount: 1, nodeCount: 1,
+  classNames: ['com.x.A'], classCount: 1, serverCount: 1, nodeCount: 1,
   prodServerNames: ['192.168.1.101'], diffs: [], contextLines: 3,
 };
+
+/** 一条成功的差异源 */
+const diffOf = (className: string, oldSource: string, newSource: string): DiffSource => ({
+  className,
+  serverId: 's1',
+  serverName: 's1',
+  pid: 1,
+  ok: true,
+  error: null,
+  oldSource,
+  newSource,
+});
 
 let panel: VueWrapper | null = null;
 
 beforeEach(() => {
   useHotRun().reset();
   installHotHost();
-  useConfig().saveLastFile('');
+  useConfig().saveLastFiles([]);
 });
 
 afterEach(() => {
@@ -46,18 +59,71 @@ describe('DiffConfirm', () => {
     await wrapper.find('[data-action="confirm"]').trigger('click');
     expect(wrapper.emitted('confirm')).toHaveLength(1);
   });
+
+  it('只有一个类时标题写类名与 class 数；一次热更多个类时列出全部类名', () => {
+    const single = mount(DiffConfirm, { props: { ...diffProps, classCount: 3 } });
+    expect(single.find('.dlg-text').text()).toContain('com.x.A');
+    expect(single.find('.dlg-text').text()).toContain('3 个 class');
+    expect(single.find('[data-role="class-list"]').exists()).toBe(false);
+    single.unmount();
+
+    const multi = mount(DiffConfirm, {
+      props: { ...diffProps, classNames: ['com.x.A', 'com.x.dao.B'], classCount: 5 },
+    });
+    expect(multi.find('.dlg-text').text()).toContain('2 个类');
+    expect(multi.find('.dlg-text').text()).toContain('5 个 class');
+    const listed = multi.findAll('[data-role="class-list"] li').map((item) => item.text());
+    expect(listed).toEqual(['com.x.A', 'com.x.dao.B']);
+    multi.unmount();
+  });
 });
 
 describe('DiffView', () => {
   it('删除行与新增行分别标旧/新行号', () => {
     const wrapper = mount(DiffView, {
-      props: {
-        contextLines: 3,
-        diffs: [{ serverId: 's1', serverName: 's1', pid: 1, ok: true, error: null, oldSource: '旧行\n', newSource: '新行\n' }],
-      },
+      props: { contextLines: 3, diffs: [diffOf('com.x.A', '旧行\n', '新行\n')] },
     });
     expect(wrapper.find('.diff-line.del .diff-ln').text()).toBe('旧1');
     expect(wrapper.find('.diff-line.add .diff-ln').text()).toBe('新1');
+    // 只有一个类时不显示类名小节标题（确认框的标题已经说了）
+    expect(wrapper.find('.diff-class-name').exists()).toBe(false);
+  });
+
+  it('一次热更多个类时按类分节，每节里再按服务器合并；每节标出是哪个类', () => {
+    const wrapper = mount(DiffView, {
+      props: {
+        contextLines: 3,
+        diffs: [
+          diffOf('com.x.A', '旧行\n', '新行\n'),
+          { ...diffOf('com.x.dao.B', '', ''), serverId: 's2', serverName: 's2' },
+        ],
+      },
+    });
+    const sections = wrapper.findAll('.diff-class');
+    expect(sections.map((section) => section.attributes('data-class-name'))).toEqual(['com.x.A', 'com.x.dao.B']);
+    expect(sections[0].find('.diff-class-name').text()).toContain('com.x.A');
+    // A 有变更：有差异行；B 两端一致：显示「一致」的说明
+    expect(sections[0].find('.diff-line.add').exists()).toBe(true);
+    expect(sections[1].text()).toContain('当前版本与本地编译结果一致');
+  });
+
+  it('某个类在某台服务器取差异失败时那一节写明原因，其它类照常', () => {
+    const failed: DiffSource = {
+      className: 'com.x.dao.B',
+      serverId: 's1',
+      serverName: 's1',
+      pid: 1,
+      ok: false,
+      error: 'dump 失败：No class found for: com.x.dao.B',
+      oldSource: '',
+      newSource: '',
+    };
+    const wrapper = mount(DiffView, {
+      props: { contextLines: 3, diffs: [diffOf('com.x.A', '旧行\n', '新行\n'), failed] },
+    });
+    const sections = wrapper.findAll('.diff-class');
+    expect(sections[0].find('.diff-error').exists()).toBe(false);
+    expect(sections[1].find('.diff-error').text()).toContain('dump 失败');
   });
 });
 

@@ -115,9 +115,9 @@ const reasonTextOf = (status: RunStatus, message: string): string =>
       </span>
     </div>
 
-    <!-- 第二行：类全名、class 数、耗时 -->
+    <!-- 第二行：类全名（一次热更多个文件时逐个列出）、class 数、耗时 -->
     <div class="rec-line">
-      <code>{{ props.view.record.className }}</code>
+      <code>{{ props.view.record.classNames.join('、') }}</code>
       <span class="muted">{{ props.view.classCountText }}</span>
       <span class="muted">{{ props.view.durationText }}</span>
     </div>

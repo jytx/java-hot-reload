@@ -91,7 +91,8 @@ export interface LedgerRecord {
   projectId: string;
   projectName: string;
   moduleDir: string;
-  className: string;            // 类全名
+  /** 本次热更的全部类全名：一次热更多个文件时一条记录里有多个类 */
+  classNames: string[];
   classFiles: string[];         // 本次替换的 class 文件名
   nodes: NodeResult[];
   durationMs: number;

@@ -20,23 +20,23 @@ describe('useConfig', () => {
     mock.storage.set(STORAGE_KEYS.servers, JSON.stringify(servers));
     mock.storage.set(STORAGE_KEYS.projects, JSON.stringify(projects));
     mock.storage.set(STORAGE_KEYS.ledger, JSON.stringify(ledger));
-    mock.storage.set(STORAGE_KEYS.last, JSON.stringify('/a/B.java'));
+    mock.storage.set(STORAGE_KEYS.last, JSON.stringify(['/a/B.java', '/a/C.java']));
 
     const store = useConfig();
     store.reload();
     expect(store.servers.value).toEqual(servers);
     expect(store.projects.value).toEqual(projects);
     expect(store.ledger.value).toEqual(ledger);
-    expect(store.lastFile.value).toBe('/a/B.java');
+    expect(store.lastFiles.value).toEqual(['/a/B.java', '/a/C.java']);
   });
 
-  it('没有数据时是空列表与空串', () => {
+  it('没有数据时是空列表与空数组', () => {
     const store = useConfig();
     store.reload();
     expect(store.servers.value).toEqual([]);
     expect(store.projects.value).toEqual([]);
     expect(store.ledger.value).toEqual([]);
-    expect(store.lastFile.value).toBe('');
+    expect(store.lastFiles.value).toEqual([]);
   });
 
   it('任何地方调用 useConfig 拿到的都是同一组状态', () => {
@@ -59,13 +59,13 @@ describe('useConfig', () => {
     expect(store.servers.value).toHaveLength(1);
   });
 
-  it('saveLastFile 落库并更新内存', () => {
+  it('saveLastFiles 落库并更新内存（传空数组表示清除）', () => {
     const store = useConfig();
-    store.saveLastFile('/a/B.java');
-    expect(mock.storage.get(STORAGE_KEYS.last)).toBe(JSON.stringify('/a/B.java'));
-    expect(store.lastFile.value).toBe('/a/B.java');
-    store.saveLastFile('');
-    expect(store.lastFile.value).toBe('');
+    store.saveLastFiles(['/a/B.java', '/a/C.java']);
+    expect(mock.storage.get(STORAGE_KEYS.last)).toBe(JSON.stringify(['/a/B.java', '/a/C.java']));
+    expect(store.lastFiles.value).toEqual(['/a/B.java', '/a/C.java']);
+    store.saveLastFiles([]);
+    expect(store.lastFiles.value).toEqual([]);
   });
 
   it('落库失败时抛出，内存状态保持不变', () => {
@@ -76,9 +76,9 @@ describe('useConfig', () => {
       throw new Error('disk full');
     });
     expect(() => store.saveServers([makeServer({ name: 'A' })])).toThrowError('disk full');
-    expect(() => store.saveLastFile('/a/B.java')).toThrowError('disk full');
+    expect(() => store.saveLastFiles(['/a/B.java'])).toThrowError('disk full');
     expect(store.servers.value).toBe(before);
-    expect(store.lastFile.value).toBe('');
+    expect(store.lastFiles.value).toEqual([]);
   });
 
   it('reload 丢弃内存状态，重新从 dbStorage 读入', () => {

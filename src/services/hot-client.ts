@@ -137,13 +137,13 @@ export const onDownloadProgress = (handler: (event: DownloadEvent) => void): (()
 
 // ---- utools 直通：宿主 API 的最小封装，宿主不可用时返回安全的空值 ----
 
-/** 弹出文件选择框
+/** 弹出文件选择框（可多选：一次热更可以选同一个模块的多个文件）
  * @param title - 选择框标题
  * @param defaultPath - 打开时的初始目录，空串表示不指定
  * @param filters - 文件类型过滤
  * @returns 选中的文件路径；用户取消或宿主不可用时为空数组 */
-export const pickFile = (title: string, defaultPath: string, filters: readonly DialogFilter[]): string[] =>
-  window.utools?.showOpenDialog?.({ title, defaultPath, properties: ['openFile'], filters: [...filters] }) ?? [];
+export const pickFiles = (title: string, defaultPath: string, filters: readonly DialogFilter[]): string[] =>
+  window.utools?.showOpenDialog?.({ title, defaultPath, properties: ['openFile', 'multiSelections'], filters: [...filters] }) ?? [];
 
 /** 弹出目录选择框
  * @param title - 选择框标题

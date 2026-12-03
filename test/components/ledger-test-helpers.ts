@@ -52,21 +52,21 @@ export const makeRecords = (): LedgerRecord[] => [
   makeLedgerRecord({
     id: 'r-new',
     at: 3000,
-    className: 'com.example.Newest',
+    classNames: ['com.example.Newest'],
     released: false,
     nodes: [makeNodeResult({ process: makeTargetProcess({ serverId: 's1', serverName: '192.168.1.101', pid: 31012 }) })],
   }),
   makeLedgerRecord({
     id: 'r-released',
     at: 2000,
-    className: 'com.example.Released',
+    classNames: ['com.example.Released'],
     released: true,
     nodes: [makeNodeResult({ process: makeTargetProcess({ serverId: 's1', serverName: '192.168.1.101', pid: 31055 }) })],
   }),
   makeLedgerRecord({
     id: 'r-old',
     at: 1000,
-    className: 'com.example.Oldest',
+    classNames: ['com.example.Oldest'],
     released: false,
     nodes: [
       makeNodeResult({

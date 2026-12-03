@@ -248,9 +248,9 @@ describe('复制到剪贴板的文本', () => {
 
   it('未发布清单：新的在前，已发布的不在其中', () => {
     const records = [
-      makeLedgerRecord({ id: 'a', at: AT_OLDER, className: 'com.example.A' }),
-      makeLedgerRecord({ id: 'b', at: AT, className: 'com.example.B' }),
-      makeLedgerRecord({ id: 'c', at: AT, className: 'com.example.C', released: true }),
+      makeLedgerRecord({ id: 'a', at: AT_OLDER, classNames: ['com.example.A'] }),
+      makeLedgerRecord({ id: 'b', at: AT, classNames: ['com.example.B'] }),
+      makeLedgerRecord({ id: 'c', at: AT, classNames: ['com.example.C'], released: true }),
     ];
     const text = formatUnreleasedList(records);
     expect(text.split('\n')[0]).toBe('未发布热更新清单（共 2 条）');

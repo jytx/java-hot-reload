@@ -55,7 +55,7 @@
  * 六、热更新页
  *   步骤分区：.step（.dim 整区置灰）、.step-head、.step-no（序号圆点）、.step-title、.step-hint
  *   步骤 1 文件：.dropzone（.dragover 拖拽悬停高亮）、.drop-main、.drop-sub、.filename、.path、
- *               .kv（dl > div > dt + dd 的「项目 / 模块 / 类 / 产物」信息）
+ *               .kv（dl > div > dt + dd 的「项目 / 模块」信息行；一次热更多个类时产物单独一块：.artifacts）
  *   步骤 2 节点表：.card.nodes、.srv（服务器行）、.node（节点行，.unchecked 整行变淡、.running 执行中底色）、
  *               .node-cmd（命令行）、.node-started（启动时间）、.node-state（状态列）
  *   进程清单：.proc-list（容器）、.proc-list-title（标题）、.proc-list-item（一行）、.proc-list-pid（进程号）、
@@ -762,14 +762,17 @@ code,
 input.inp,
 select.inp { width: 100%; }
 input.inp:focus,
-select.inp:focus {
+select.inp:focus,
+textarea.inp:focus {
   outline: none;
   border-color: var(--info);
   box-shadow: 0 0 0 2px #0969da33;
 }
 input.inp:disabled,
-select.inp:disabled { background: var(--bg); color: var(--muted); }
-input.inp::placeholder { color: var(--faint); }
+select.inp:disabled,
+textarea.inp:disabled { background: var(--bg); color: var(--muted); }
+input.inp::placeholder,
+textarea.inp::placeholder { color: var(--faint); }
 .inp.mono { font-family: var(--mono); }
 .inp.invalid { border-color: var(--danger); }
 

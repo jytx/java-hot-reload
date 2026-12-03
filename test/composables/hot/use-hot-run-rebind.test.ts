@@ -23,28 +23,31 @@ describe('切回页签时的自动填入', () => {
     ctx.host().readClipboard.mockReturnValue(SAMPLE);
     const hot = useHotRun();
     await hot.init();
-    expect(hot.filePath.value).toBe(SAMPLE);
+    expect(hot.files.value.map((file) => file.path)).toEqual([SAMPLE]);
 
+    // 粘贴是追加：手选的文件加在剪贴板自动填入的那个后面
     await hot.submit(OTHER);
-    expect(hot.filePath.value).toBe(OTHER);
+    expect(hot.files.value.map((file) => file.path)).toEqual([SAMPLE, OTHER]);
 
     // 切到别的页签再回来：HotPanel 重新挂载，init 再跑一次
     await hot.init();
 
-    expect(hot.filePath.value).toBe(OTHER);
-    expect(hot.className.value).toBe('com.example.demo.order.service.OtherService');
+    // 手选的文件还在，也没有因为剪贴板残留而把 SAMPLE 再加一遍
+    expect(hot.files.value.map((file) => file.path)).toEqual([SAMPLE, OTHER]);
+    expect(hot.classNames.value).toContain('com.example.demo.order.service.OtherService');
     expect(hot.nodes.value).toHaveLength(2);
   });
 
   it('剪贴板里是新复制的路径时才切换过去', async () => {
     const hot = useHotRun();
     await hot.submit(OTHER);
-    expect(hot.filePath.value).toBe(OTHER);
+    expect(hot.files.value.map((file) => file.path)).toEqual([OTHER]);
 
     ctx.host().readClipboard.mockReturnValue(SAMPLE);
     await hot.init();
 
-    expect(hot.filePath.value).toBe(SAMPLE);
+    // 切换是替换整个列表，不是追加
+    expect(hot.files.value.map((file) => file.path)).toEqual([SAMPLE]);
   });
 
   it('连续两次进入读到的剪贴板相同，第二次不再重新探测', async () => {
@@ -56,16 +59,16 @@ describe('切回页签时的自动填入', () => {
     await hot.init();
 
     expect(ctx.host().probe.mock.calls.length).toBe(probesAfterFirst);
-    expect(hot.filePath.value).toBe(SAMPLE);
+    expect(hot.files.value.map((file) => file.path)).toEqual([SAMPLE]);
   });
 
   it('还没有任何选择时恢复上次选择的文件', async () => {
-    useConfig().saveLastFile(SAMPLE);
+    useConfig().saveLastFiles([SAMPLE]);
     const hot = useHotRun();
 
     await hot.init();
 
-    expect(hot.filePath.value).toBe(SAMPLE);
+    expect(hot.files.value.map((file) => file.path)).toEqual([SAMPLE]);
     expect(hot.nodes.value).toHaveLength(2);
   });
 });

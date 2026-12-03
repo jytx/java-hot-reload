@@ -166,7 +166,7 @@ export const createMockLedger = (now: number): LedgerRecord[] => [
     projectId: MOCK_PROJECT_ID,
     projectName: 'DemoProject',
     moduleDir: 'demo-order',
-    className: 'com.example.demo.order.service.SaleOrderService',
+    classNames: ['com.example.demo.order.service.SaleOrderService'],
     classFiles: classFileNamesOf('SaleOrderService'),
     nodes: [
       nodeResult(MOCK_SERVER_IDS.test1, "192.168.1.101", 31012, 'ok', 'retransform success, size: 3, classes:'),
@@ -184,7 +184,7 @@ export const createMockLedger = (now: number): LedgerRecord[] => [
     projectId: MOCK_PROJECT_ID,
     projectName: 'DemoProject',
     moduleDir: 'demo-base',
-    className: 'com.example.base.menu.service.MenuService',
+    classNames: ['com.example.base.menu.service.MenuService'],
     classFiles: classFileNamesOf('MenuService'),
     nodes: [
       nodeResult(MOCK_SERVER_IDS.test1, "192.168.1.101", 22031, 'ok', 'retransform success, size: 2, classes:'),
@@ -199,7 +199,7 @@ export const createMockLedger = (now: number): LedgerRecord[] => [
     projectId: MOCK_PROJECT_ID,
     projectName: 'DemoProject',
     moduleDir: 'demo-order',
-    className: 'com.example.demo.order.dao.OrderMapper',
+    classNames: ['com.example.demo.order.dao.OrderMapper'],
     classFiles: classFileNamesOf('OrderMapper'),
     nodes: [
       nodeResult(MOCK_SERVER_IDS.test1, "192.168.1.101", 31012, 'ok', 'retransform success, size: 1, classes:'),

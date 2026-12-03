@@ -49,6 +49,8 @@ export const CANCELLED_MESSAGE = '已取消';
 interface RunRecord {
   /** 是否已请求中止 */
   cancelled: boolean;
+  /** 本批次要热更的类全名 */
+  readonly classNames: readonly string[];
   /** 本批次上传的 class 文件数：retransform 成功输出里的 size 必须等于它 */
   readonly classFileCount: number;
   /** 服务器 id → 名称，日志前缀用 */
@@ -65,20 +67,22 @@ export interface MockPipeline {
 }
 
 /**
- * 编译产物：target/classes 下的主 class 与内部类（大小为示意值）
+ * 编译产物：每个类在 target/classes 下的主 class 与内部类（大小为示意值），带上它属于哪个类
  * @param req - 准备请求
  * @returns class 文件列表
  */
-const collectClassFiles = (req: PrepareRequest): ClassFileInfo[] => {
-  const simpleName = simpleNameOf(req.className);
-  const packageDir = req.className.split('.').slice(0, -1).join('/');
-  const classesDir = `${req.project.rootPath}/${req.module.moduleDir}/target/classes`;
-  return classFileNamesOf(simpleName).map((name, index) => ({
-    name,
-    path: `${classesDir}/${packageDir}/${name}`,
-    size: 4821 + index * 617,
-  }));
-};
+const collectClassFiles = (req: PrepareRequest): ClassFileInfo[] =>
+  req.classNames.flatMap((className) => {
+    const simpleName = simpleNameOf(className);
+    const packageDir = className.split('.').slice(0, -1).join('/');
+    const classesDir = `${req.project.rootPath}/${req.module.moduleDir}/target/classes`;
+    return classFileNamesOf(simpleName).map((name, index) => ({
+      className,
+      name,
+      path: `${classesDir}/${packageDir}/${name}`,
+      size: 4821 + index * 617,
+    }));
+  });
 
 /**
  * 节点结果
@@ -140,7 +144,10 @@ export const createMockPipeline = (options: MockOptions): MockPipeline => {
     const label = `[${serverLabelOf(record, target.serverId)}] PID ${target.pid} `;
     const hash = classLoaderHashOf(target.serverId);
     await sleep(stepDelay);
-    emitLog(buildId, 'info', `${label} sc -d → classLoaderHash ${hash}`);
+    // 一次热更多个类时逐类取 hash（与真实链路同形：每个类一条 sc -d 的日志）
+    for (const className of record.classNames) {
+      emitLog(buildId, 'info', `${label} ${className} sc -d → classLoaderHash ${hash}`);
+    }
     await sleep(stepDelay);
     if (options.scenario === 'fail' && target.pid === FAILING_NODE_PID) {
       emitLog(buildId, 'error', `${label} ${RETRANSFORM_ERROR}`);
@@ -158,6 +165,7 @@ export const createMockPipeline = (options: MockOptions): MockPipeline => {
     // 先用一个只有取消标志的登记占位：编译期间 cancelRun 也要能找到本批次
     const compiling: RunRecord = {
       cancelled: false,
+      classNames: req.classNames,
       classFileCount: 0,
       serverNames: new Map(),
       failedServerIds: new Set(),
@@ -176,19 +184,23 @@ export const createMockPipeline = (options: MockOptions): MockPipeline => {
       if (compiling.cancelled) throw new Error(CANCELLED_MESSAGE);
       const record: RunRecord = {
         cancelled: compiling.cancelled,
+        classNames: req.classNames,
         classFileCount: classFiles.length,
         serverNames: new Map(req.servers.map((server) => [server.id, server.name])),
         // 上传失败的服务器记进批次登记：execute 要跳过它们（契约 §3.1）
         failedServerIds: new Set(failedServers.map((item) => item.serverId)),
       };
       runs.set(buildId, record);
-      emitLog(buildId, 'info', `产物 ${classFiles.length} 个 class，主版本号 ${CLASS_MAJOR_VERSION}，不高于目标 JVM 1.8`);
+      emitLog(
+        buildId,
+        'info',
+        `${req.classNames.length} 个类共 ${classFiles.length} 个 class，主版本号 ${CLASS_MAJOR_VERSION}，不高于目标 JVM 1.8`,
+      );
       const diffs = await previewDiffs(buildId, req, options, stepDelay);
       // 取差异做完也停：不把一个已取消的批次交还给渲染层去确认、去替换
       if (record.cancelled) throw new Error(CANCELLED_MESSAGE);
       return {
         buildId,
-        className: req.className,
         classFiles,
         majorVersion: CLASS_MAJOR_VERSION,
         remoteDirs,

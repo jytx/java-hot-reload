@@ -29,7 +29,7 @@ describe('选文件与识别', () => {
     expect(hot.fileError.value).toBe('');
     expect(hot.project.value?.name).toBe('DemoProject');
     expect(hot.module.value?.moduleDir).toBe('demo-order');
-    expect(hot.className.value).toBe('com.example.demo.order.service.SaleOrderService');
+    expect(hot.classNames.value).toEqual(['com.example.demo.order.service.SaleOrderService']);
     expect(hot.nodes.value.map((node) => node.target.pid)).toEqual([31012, 31055]);
     expect(hot.nodes.value.every((node) => node.selected)).toBe(true);
     expect(hot.selectionText.value).toBe('1 台服务器，2 个节点');
@@ -80,7 +80,7 @@ describe('选文件与识别', () => {
     await hot.init();
 
     expect(host.readClipboard).toHaveBeenCalled();
-    expect(hot.filePath.value).toBe(SAMPLE);
+    expect(hot.files.value.map((file) => file.path)).toEqual([SAMPLE]);
     expect(hot.project.value?.name).toBe('DemoProject');
   });
 
@@ -92,15 +92,16 @@ describe('选文件与识别', () => {
     await hot.init();
 
     expect(host.readClipboard).toHaveBeenCalled();
-    expect(hot.filePath.value).toBe(other);
+    // 切换是替换整个列表：原来的 SAMPLE 不在了
+    expect(hot.files.value.map((file) => file.path)).toEqual([other]);
   });
 
   it('剪贴板里没有可用路径时，恢复上次选择的文件', async () => {
-    useConfig().saveLastFile(SAMPLE);
+    useConfig().saveLastFiles([SAMPLE]);
     const hot = useHotRun();
     await hot.init();
 
-    expect(hot.filePath.value).toBe(SAMPLE);
+    expect(hot.files.value.map((file) => file.path)).toEqual([SAMPLE]);
     expect(hot.project.value?.name).toBe('DemoProject');
   });
 
@@ -109,9 +110,9 @@ describe('选文件与识别', () => {
     window.utools = { ...host.utools, getPathForFile: (): string => SAMPLE };
     const hot = useHotRun();
     const file = new File([''], 'SaleOrderService.java', { type: 'text/plain' });
-    await hot.drop(file);
+    await hot.drop([file]);
 
-    expect(hot.filePath.value).toBe(SAMPLE);
+    expect(hot.files.value.map((item) => item.path)).toEqual([SAMPLE]);
     expect(hot.nodes.value).toHaveLength(2);
   });
 });
