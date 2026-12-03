@@ -16,14 +16,14 @@ export interface ServerConfig {
   username: string;
   /**
    * 开始时发送的文本：用来切换到另一个用户身份执行远端命令（如 `su - appuser`）。
-   * 场景：SSH 登录用户是 root，但要热更新的 JVM 是用另一个用户启动的 ——
+   * 典型场景：SSH 登录用户是 root，但要热更新的 JVM 是用另一个用户启动的 ——
    * 非 root 不能 attach 别人启动的 JVM，必须切到那个用户的身份下执行。
    * 留空表示不切换，命令都以 SSH 登录用户的身份执行。
    *
    * 只认 su 形式（su - 用户 / su 用户 / su -l 用户）。SSH 的 exec 通道每次都是
    * 独立的非交互会话，没有会话状态，所以切换落在每条命令上：命令被包进
    * `su - <用户> -c '<命令>'`。切换后 $HOME 变成目标用户的家目录，
-   * ~/.arthas/lib 指向目标用户的 Arthas 库。
+   * 所有用 ~ 或 $HOME 拼出来的路径都指向目标用户那份。
    */
   startText: string;
   authType: AuthType;

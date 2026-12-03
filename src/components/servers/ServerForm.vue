@@ -210,12 +210,12 @@ const runTest = async (): Promise<void> => {
           form.startText.trim() === ''
             ? '开始时发送文本：留空＝命令都以 SSH 登录用户的身份执行'
             : `开始时发送文本：每条远端命令都在「${switchUserOf(form.startText) ?? '（无法识别）'}」的身份下执行，` +
-              '该用户的家目录（~/.arthas/lib）与目录属主都会跟着变'
+              '该用户的家目录与环境变量都会跟着变'
         }}
       </p>
       <p v-if="form.startText.trim() !== ''" class="form-hint" data-role="start-text-dir-hint">
         切换身份后，「class 上传目录」必须是该用户能写的位置（如 /tmp/xxx 或该用户的家目录）；
-        root 建的家目录那个用户写不进去。
+        别的用户建的目录，那个用户写不进去。
       </p>
     </fieldset>
 
