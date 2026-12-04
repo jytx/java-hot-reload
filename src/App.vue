@@ -44,9 +44,9 @@ const asyncPanel = (loader: () => Promise<unknown>): Component =>
     loader: loader as () => Promise<Component>,
     // 加载失败时渲染提示，不重试：重试也拿不到，只会刷控制台
     errorComponent: PanelError,
-    // 加载超过 200ms 才显示提示：chunk 很快就到，一闪而过反而晃眼
+    // chunk 没到之前显示占位，不给一段白屏
     loadingComponent: PanelLoading,
-    delay: 200,
+    delay: 0,
     timeout: 15000,
     onError: (error, _retry, fail) => {
       console.error('[java-hot-reload] 页签组件加载失败', error);
@@ -72,22 +72,20 @@ const PANELS: Record<TabId, Component> = {
 const { tab, goTo } = useNav();
 
 /**
- * 空闲时把五个页签的 chunk 都预取下来
+ * 预取五个页签的 chunk
  *
- * 页签是动态导入的：第一次点开某个页签要等 chunk 加载完才显示（开发服务器下还要现编译一遍，
- * 更慢）。预取之后用户点开就是秒开，不用等。
+ * 页签是动态导入的：chunk 没到之前那一页是空白的（看着像白屏）。所以应用一挂载就把
+ * 五个 chunk 都拉下来，用户点开哪页都是现成的。
+ *
+ * 不等 requestIdleCallback：有些宿主里它迟迟不触发，预取就永远不发生，白屏照旧。
+ * 直接发起即可 —— 这些 import 是异步的，不挡首屏渲染。
  */
 const prefetchPanels = (): void => {
-  const load = (): void => {
-    void import('./components/hot/HotPanel.vue');
-    void import('./components/ledger/LedgerPanel.vue');
-    void import('./components/servers/ServersPanel.vue');
-    void import('./components/project/ProjectsPanel.vue');
-    void import('./components/arthas/ArthasPanel.vue');
-  };
-  // 空闲时再预取：别跟首屏渲染抢主线程
-  if (typeof requestIdleCallback === 'function') requestIdleCallback(load);
-  else setTimeout(load, 300);
+  void import('./components/hot/HotPanel.vue');
+  void import('./components/ledger/LedgerPanel.vue');
+  void import('./components/servers/ServersPanel.vue');
+  void import('./components/project/ProjectsPanel.vue');
+  void import('./components/arthas/ArthasPanel.vue');
 };
 
 // 进入时调整窗口高度；经 hot-client 调用，宿主不可用（浏览器里直接打开页面）时无事发生
