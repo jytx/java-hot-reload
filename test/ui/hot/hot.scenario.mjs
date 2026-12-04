@@ -37,4 +37,13 @@ export default [
   { kind: 'assert', selector: '.log-lines', text: 'retransform success' },
   { kind: 'assert', selector: '.card.nodes .node-state', text: '成功' },
   { kind: 'shot', file: '03-执行完成.png' },
+
+  // 拖动分隔条：日志区变高，步骤区相应变矮（窗口高度有限，两边自己分配）
+  { kind: 'drag', selector: '[data-role="log-resizer"]', dy: -70 },
+  { kind: 'waitMs', ms: 200 },
+  { kind: 'shot', file: '04-拖高日志区.png' },
+  // 往下拖回去：日志区矮一些，步骤区能多看一点
+  { kind: 'drag', selector: '[data-role="log-resizer"]', dy: 70 },
+  { kind: 'waitMs', ms: 200 },
+  { kind: 'shot', file: '05-拖回日志区.png' },
 ];

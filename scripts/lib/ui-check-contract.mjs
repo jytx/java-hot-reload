@@ -30,13 +30,14 @@ import { fileURLToPath } from 'node:url';
 /** @typedef {{ readonly kind: 'key', readonly key: string }} KeyStep */
 /** @typedef {{ readonly kind: 'select', readonly selector: string, readonly value: string }} SelectStep */
 /** @typedef {{ readonly kind: 'drop', readonly selector: string, readonly files: string[] }} DropStep */
-/** @typedef {OpenStep | ClickStep | TypeStep | WaitForInput | WaitMsStep | AssertInput | ShotStep | KeyStep | SelectStep | DropStep} RawStep */
+/** @typedef {{ readonly kind: 'drag', readonly selector: string, readonly dy: number }} DragStep */
+/** @typedef {OpenStep | ClickStep | TypeStep | WaitForInput | WaitMsStep | AssertInput | ShotStep | KeyStep | SelectStep | DropStep | DragStep} RawStep */
 
 // ---- 规范化之后的一步（执行视角）----
 /** @typedef {{ readonly kind: 'waitForVisible' | 'waitForHidden', readonly selector: string, readonly timeoutMs: number }} WaitForStep */
 /** @typedef {{ readonly kind: 'assertExist', readonly selector: string }} AssertExistStep */
 /** @typedef {{ readonly kind: 'assertText', readonly selector: string, readonly text: string }} AssertTextStep */
-/** @typedef {OpenStep | ClickStep | TypeStep | WaitForStep | WaitMsStep | AssertExistStep | AssertTextStep | ShotStep | KeyStep | SelectStep | DropStep} Step */
+/** @typedef {OpenStep | ClickStep | TypeStep | WaitForStep | WaitMsStep | AssertExistStep | AssertTextStep | ShotStep | KeyStep | SelectStep | DropStep | DragStep} Step */
 
 /** @typedef {{ readonly cdp: CdpClient, readonly shotDir: string, readonly collector: ErrorCollector }} PageContext 执行步骤时要用的东西 */
 /** @typedef {{ readonly step: string, readonly reason: string }} StepFailure 哪一步、什么错误 */
@@ -54,12 +55,12 @@ export const DEFAULT_WAIT_MS = 5000;
 const ALLOWED_FIELDS = {
   open: ['query'], click: ['selector'], type: ['selector', 'text'],
   waitFor: ['selector', 'state', 'timeoutMs?'], waitMs: ['ms'], assert: ['selector', 'text?'], shot: ['file'],
-  key: ['key'], select: ['selector', 'value'], drop: ['selector', 'files'],
+  key: ['key'], select: ['selector', 'value'], drop: ['selector', 'files'], drag: ['selector', 'dy'],
 };
 /** @typedef {keyof typeof ALLOWED_FIELDS} RawKind */
 /** 字段名 → typeof 的结果 */
 /** @type {Record<string, string>} */
-const FIELD_TYPES = { query: 'object', selector: 'string', text: 'string', state: 'string', timeoutMs: 'number', ms: 'number', file: 'string', key: 'string', value: 'string', files: 'array' };
+const FIELD_TYPES = { query: 'object', selector: 'string', text: 'string', state: 'string', timeoutMs: 'number', ms: 'number', file: 'string', key: 'string', value: 'string', files: 'array', dy: 'number' };
 
 /** @param {unknown} kind @returns {kind is RawKind} */
 const isRawKind = (kind) => typeof kind === 'string' && kind in ALLOWED_FIELDS;
@@ -121,6 +122,11 @@ const canonicalStep = (/** @type {Record<string, unknown>} */ record, /** @type 
       const files = record.files;
       if (!Array.isArray(files) || files.some((item) => typeof item !== 'string')) throw bad('的 files 必须是字符串数组');
       return { kind, selector, files: /** @type {string[]} */ ([...files]) };
+    }
+    case 'drag': {
+      const dy = Number(record.dy);
+      if (!Number.isFinite(dy) || dy === 0) throw bad('的 dy 必须是非零数字（向上拖用负数）');
+      return { kind, selector, dy };
     }
   }
 };

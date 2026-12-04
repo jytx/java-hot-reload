@@ -615,6 +615,45 @@ code,
 .resultbar.fail { background: #ffebe9; border-color: #ff8182; color: #82071e; }
 .resultbar.info { background: #ddf4ff; border-color: #54aeff; color: #0550ae; }
 
+/* 执行区的编译产物：按类一行（类全名 → 它的 class 文件） */
+.artifacts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+.artifact-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+/* 标签宽度与「项目」「模块」的标签一致，内容起点对齐 */
+.artifact-label { color: var(--muted); width: 30px; flex-shrink: 0; }
+.artifact-class {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* class 文件名占满剩余宽度：放不下时从末尾省略，不把文件名从中间断开 */
+.artifact-names {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow: hidden;
+}
+.artifact-names code { white-space: nowrap; }
+/* 主版本号跟在步骤③标题的统计后面：不换行、不被挤压 */
+.artifact-version { font-size: 12px; flex-shrink: 0; white-space: nowrap; }
+
 /* 执行日志 */
 .logbox {
   border: 1px solid var(--border);

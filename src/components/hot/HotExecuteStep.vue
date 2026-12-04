@@ -9,9 +9,12 @@
  * - 「一键热更新」：走完整流程，含生产环境确认与逐节点替换。
  * 两个按钮的可用条件一样：得有文件、模块与勾选的节点，且当前不忙。
  *
+ * 日志区上方有一条可拖拽的分隔条：窗口高度有限，日志要够看、上面几步也要看得全，
+ * 比例给个默认值（由 HotPanel 算），拖一下就能改，拖动时日志区高度实时变。
+ *
  * 组件只负责展示与派发：状态与动作全在 useHotRun 里。
  */
-import { computed } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import type { ClassFileInfo, LogLine } from '../../types/run';
 import { formatResultText, resultToneOf } from './hot-format';
 import type { PipelineStages, RunResult } from './hot-rules';
@@ -54,6 +57,8 @@ export interface HotExecuteStepProps {
   readonly dim: boolean;
   /** 可以改节点勾选（不在忙的时候） */
   readonly canEdit: boolean;
+  /** 日志区高度（像素）：由 HotPanel 按面板高度的比例算出来，拖分隔条时变 */
+  readonly logHeight: number;
 }
 
 const props = defineProps<HotExecuteStepProps>();
@@ -66,7 +71,56 @@ const emit = defineEmits<{
   'select-first': [];
   'copy-logs': [];
   'clear-logs': [];
+  /** 拖动分隔条后新的日志区高度（像素） */
+  'log-height-change': [height: number];
 }>();
+
+/** 正在拖动分隔条 */
+const resizing = ref(false);
+/** 拖动开始时的指针位置与当时的日志区高度 */
+const dragStartY = ref(0);
+const dragStartHeight = ref(0);
+
+/**
+ * 按下分隔条：开始拖动
+ * @param event - 鼠标事件
+ */
+const onResizeStart = (event: MouseEvent): void => {
+  resizing.value = true;
+  dragStartY.value = event.clientY;
+  dragStartHeight.value = props.logHeight;
+  // 按下就拦住默认行为：拖动时不要选中页面上的文字
+  event.preventDefault();
+};
+
+/**
+ * 拖动中：分隔条在日志框上方，向上拖日志变高
+ *
+ * 监听挂在 window 上：按住鼠标拖到分隔条外面也继续跟手。
+ * @param event - 鼠标事件
+ */
+const onResizeMove = (event: MouseEvent): void => {
+  if (!resizing.value) return;
+  emit('log-height-change', dragStartHeight.value + (dragStartY.value - event.clientY));
+};
+
+/** 松开鼠标（或窗口失焦）：结束拖动 */
+const onResizeEnd = (): void => {
+  resizing.value = false;
+};
+
+onMounted(() => {
+  window.addEventListener('mousemove', onResizeMove);
+  window.addEventListener('mouseup', onResizeEnd);
+  // 拖到窗口外松手时收不到 mouseup，失焦也要把拖动结束掉
+  window.addEventListener('blur', onResizeEnd);
+});
+
+onUnmounted(() => {
+  window.removeEventListener('mousemove', onResizeMove);
+  window.removeEventListener('mouseup', onResizeEnd);
+  window.removeEventListener('blur', onResizeEnd);
+});
 
 /** 流水线四个阶段的标题 */
 const STAGE_TITLES: readonly { readonly key: keyof PipelineStages; readonly label: string }[] = [
@@ -101,6 +155,10 @@ const artifactsByClass = computed<ArtifactGroup[]>(() => {
       <span class="step-title">执行</span>
       <span class="grow" />
       <span class="muted" data-role="selection">{{ props.selectionText }}</span>
+      <span v-if="props.majorVersion !== null" class="faint artifact-version">
+        产物 v{{ props.majorVersion
+        }}<template v-if="props.majorJavaVersion !== null">（Java {{ props.majorJavaVersion }}）</template>
+      </span>
       <button type="button" class="btn" data-action="select-first" :disabled="!props.canEdit" @click="emit('select-first')">
         仅首个节点
       </button>
@@ -160,61 +218,55 @@ const artifactsByClass = computed<ArtifactGroup[]>(() => {
         </span>
       </li>
     </ul>
-    <div v-if="props.majorVersion !== null" class="artifact-version faint">
-      产物主版本号 {{ props.majorVersion
-      }}<template v-if="props.majorJavaVersion !== null">（Java {{ props.majorJavaVersion }}）</template>
-    </div>
 
-    <RunLog :logs="props.logs" @copy="emit('copy-logs')" @clear="emit('clear-logs')" />
+    <!-- 分隔条：拖动调整日志区高度，步骤区与日志区随之外部伸缩 -->
+    <div
+      class="log-resizer"
+      :class="{ active: resizing }"
+      data-role="log-resizer"
+      title="拖动调整日志区高度"
+      @mousedown="onResizeStart"
+    ></div>
+
+    <RunLog
+      :logs="props.logs"
+      :height="props.logHeight"
+      @copy="emit('copy-logs')"
+      @clear="emit('clear-logs')"
+    />
   </section>
 </template>
 
 <style scoped>
-/* 执行区占满面板的剩余高度：日志行少时不再留一大块空白 */
+/* 执行区高度由内容决定：标题、流水线、结果条、产物，加上固定高度的日志框 */
 .step-execute {
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   min-height: 0;
 }
-/* 日志框吃掉执行区里除标题、流水线与结果条之外的全部空间；日志多了在框内滚动 */
+/* 日志框吃掉执行区里除标题、流水线与结果条之外的全部空间；高度由 HotPanel 按比例给 */
 .step-execute .logbox.fill {
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   min-height: 0;
 }
-/* 产物：按类一行，类全名单行放不下就省略 */
-.artifacts {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+/* 分隔条：日志框与上面之间的抓手。悬停时显出一条短线，拖动时整条变蓝 */
+.log-resizer {
+  flex: 0 0 auto;
+  height: 10px;
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
+  align-items: center;
+  justify-content: center;
+  cursor: row-resize;
+  user-select: none;
 }
-.artifact-row {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
+.log-resizer::after {
+  content: '';
+  width: 56px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--border);
 }
-/* 标签宽度与「项目」「模块」的标签一致，内容起点对齐 */
-.artifact-label { color: var(--muted); width: 30px; flex-shrink: 0; }
-.artifact-class {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 50%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.log-resizer:hover::after,
+.log-resizer.active::after {
+  background: var(--info);
 }
-/* class 文件名占满剩余宽度：放不下时从末尾省略，不把文件名从中间断开 */
-.artifact-names {
-  flex: 1 1 0;
-  min-width: 0;
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 6px;
-  overflow: hidden;
-}
-.artifact-names code { white-space: nowrap; }
-.artifact-version { font-size: 12px; }
 </style>

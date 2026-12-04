@@ -13,6 +13,8 @@ import { formatLogTime } from './hot-format';
 export interface RunLogProps {
   /** 日志行 */
   readonly logs: readonly LogLine[];
+  /** 日志框高度（像素）：由上层按面板高度的比例算出来，拖分隔条时变 */
+  readonly height: number;
 }
 
 const props = defineProps<RunLogProps>();
@@ -26,22 +28,37 @@ const emit = defineEmits<{
 /** 日志滚动容器 */
 const box = ref<HTMLElement | null>(null);
 
+/** 把滚动位置拉到最底：用户要看到最新的那几行 */
+const scrollToBottom = async (): Promise<void> => {
+  await nextTick();
+  const element = box.value;
+  if (element === null) return;
+  element.scrollTop = element.scrollHeight;
+};
+
 // 有新日志时滚到底部
 watch(
   () => props.logs.length,
   async () => {
-    await nextTick();
-    const element = box.value;
-    if (element === null) return;
-    element.scrollTop = element.scrollHeight;
+    await scrollToBottom();
+  },
+);
+
+// 日志框高度变了（拖分隔条）也贴底：不然放大日志区时最后几行会悬在半空
+watch(
+  () => props.height,
+  async () => {
+    await scrollToBottom();
   },
 );
 </script>
 
 <template>
-  <div class="logbox fill">
+  <div class="logbox fill" :style="{ height: `${props.height}px` }">
     <div class="log-head">
       <span>执行日志</span>
+      <span class="faint log-hint">拖动上沿可调高度</span>
+      <span class="grow" />
       <span class="btn-group">
         <button type="button" class="btn mini" @click="emit('copy')">复制</button>
         <button type="button" class="btn mini" @click="emit('clear')">清空</button>

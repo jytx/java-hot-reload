@@ -10,7 +10,7 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { runKey, runSelect, runDrop } from './ui-check-inputs.mjs';
+import { runKey, runSelect, runDrop, runDrag } from './ui-check-inputs.mjs';
 import { buildUrl, normalizeSteps, describeStep, clip, DEFAULT_WAIT_MS, DEV_ORIGIN, PLUGIN_DIR } from './ui-check-contract.mjs';
 
 // ---------------- 常量 ----------------
@@ -156,6 +156,7 @@ const runStep = (/** @type {PageContext} */ ctx, /** @type {Step} */ step) => {
     case 'key': return runKey(ctx, step);
     case 'select': return runSelect(ctx, step);
     case 'drop': return runDrop(ctx, step);
+    case 'drag': return runDrag(ctx, step);
   }
 };
 

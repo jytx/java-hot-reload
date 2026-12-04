@@ -63,6 +63,6 @@ export default [
   // 产物按类分行：每个类一行（类全名 → 它的 class 文件）
   { kind: 'assert', selector: '.artifact-row[data-class-name="com.example.demo.order.service.SaleOrderService"]', text: 'SaleOrderService$Query.class' },
   { kind: 'assert', selector: '.artifact-row[data-class-name="com.example.demo.order.service.MenuService"]', text: 'MenuService$Node.class' },
-  { kind: 'assert', selector: '.artifact-version', text: '产物主版本号 52' },
+  { kind: 'assert', selector: '.artifact-version', text: '产物 v52' },
   { kind: 'shot', file: '03-两个类热更完成.png' },
 ];
