@@ -4,8 +4,8 @@
  * 交互主线是「选文件（可一次选同一个模块的多个），其余自动带出，点一次完成」，所以本页的状态集中在这里。
  * 实现拆成几个模块，各管一段，都在本目录下：
  * - useHotRun.ts（本文件）：状态、派生状态与对外接口；
- * - useHotRun.probe.ts：识别与探测的核心（维护文件列表、认出项目与模块、探测目标节点）；
- *   hot/probe-entries.ts：包在核心之上的用户入口（对话框 / 拖拽 / 粘贴 / 自动填入 / 重新探测）；
+ * - useHotRun.probe.ts：认出项目与模块、维护文件列表；
+ *   hot/probe-entries.ts：包在核心之上的用户入口；hot/server-selection.ts：勾选哪台才探测哪台；
  * - useHotRun.execute.ts：重新识别目标 → 拦截 → prepare → （生产环境确认）→ execute → 记台账。
  * 再往下的小段（节点勾选、文件列表的合并规则、中止规则、台账写入、替换收尾）在 hot/ 子目录；
  * 纯规则与文案格式化在 src/components/hot/hot-rules.ts 与 hot-format.ts。
@@ -15,7 +15,7 @@
  * 人不在本页时宿主推来的日志与节点结果也不会丢。
  */
 import { computed, ref, type ComputedRef, type Ref } from 'vue';
-import type { ModuleBinding, ProjectConfig } from '../types/config';
+import type { ModuleBinding, ProjectConfig, ServerConfig } from '../types/config';
 import type { LogLine, ClassFileInfo, DiffSource, NodeResult } from '../types/run';
 import { onPluginEnter } from '../services/hot-client';
 import { selectionSummaryOf } from '../components/hot/hot-format';
@@ -40,8 +40,19 @@ import { createSelectionActions, type SelectionActions } from './hot/node-select
  * 动作不在这里重复声明：从三组动作接口里挑出来对外暴露，每个动作的说明只在定义处写一遍
  */
 export interface HotRunStore extends
-  Pick<ProbeActions, 'pick' | 'drop' | 'submit' | 'removeFile' | 'refreshFile' | 'reprobe'>,
-  Pick<SelectionActions, 'selectAll' | 'selectNone' | 'selectFirstOnly' | 'toggleNode' | 'toggleServer'>,
+  Pick<
+    ProbeActions,
+    | 'pick'
+    | 'drop'
+    | 'submit'
+    | 'removeFile'
+    | 'refreshFile'
+    | 'reprobe'
+    | 'toggleServer'
+    | 'selectAll'
+    | 'selectNone'
+  >,
+  Pick<SelectionActions, 'selectFirstOnly' | 'toggleNode'>,
   Pick<
     ExecuteActions,
     'start' | 'previewDiff' | 'closeDiffPreview' | 'confirmExecute' | 'cancelConfirm' | 'cancel' | 'retryUnfinished' | 'clearLogs'
@@ -60,6 +71,10 @@ export interface HotRunStore extends
   readonly module: ComputedRef<ModuleBinding | null>;
   /** 识别出的模块目录 */
   readonly moduleName: ComputedRef<string>;
+  /** 模块绑定的服务器（本地配置，未探测） */
+  readonly boundServers: Ref<readonly ServerConfig[]>;
+  /** 用户勾选、要探测并纳入本次热更的服务器 id */
+  readonly selectedServerIds: Ref<readonly string[]>;
   /** 各服务器的探测结果 */
   readonly probes: Ref<ServerProbe[]>;
   /** 目标节点 */
@@ -104,10 +119,7 @@ export interface HotRunStore extends
   readonly canRetry: ComputedRef<boolean>;
   /** 挂载时调用：确保事件已订阅（幂等）、自动填入文件 */
   init(): Promise<void>;
-  /**
-   * 退订事件：仅供测试之间隔离用。
-   * 订阅跟模块级状态常驻，组件卸载时不调用（调了的话人不在本页时日志与节点结果就丢了）
-   */
+  /** 退订事件：仅供测试之间隔离用（组件卸载时不调用：订阅跟模块级状态常驻） */
   dispose(): void;
   /** 清空页面状态（测试隔离与调试复位） */
   reset(): void;
@@ -120,6 +132,9 @@ const state: HotState = {
   fileError: ref(''),
   moduleNotice: ref(''),
   target: ref<HotTarget>(EMPTY_HOT_TARGET),
+  boundServers: ref<readonly ServerConfig[]>([]),
+  selectedServerIds: ref<readonly string[]>([]),
+  probedBindingKey: ref(''),
   probes: ref<ServerProbe[]>([]),
   nodes: ref<HotNode[]>([]),
   phase: ref<HotPhase>('idle'),
@@ -189,6 +204,7 @@ const reset = (): void => {
   state.target.value = EMPTY_HOT_TARGET;
   state.fileError.value = '';
   state.moduleNotice.value = '';
+  state.boundServers.value = [];
   resetRunStateOf(state);
   state.logs.value = [];
   executeActions.reset();
@@ -196,9 +212,8 @@ const reset = (): void => {
 };
 
 /**
- * 确保事件已订阅（幂等）。
- * 订阅跟模块级状态走而不是跟组件生命周期：HotPanel 在页签切换时被卸载，挂载时退订再订阅的话，
- * 人不在本页时宿主推来的日志与节点结果就全丢了，切回来看到的是一份过期状态。
+ * 确保事件已订阅（幂等）：订阅跟模块级状态走而不是跟组件生命周期 —— HotPanel 在页签切换时被卸载，
+ * 挂载时退订再订阅的话，人不在本页时宿主推来的日志与节点结果就全丢了。
  */
 const ensureSubscribed = (): void => {
   if (unsubscribe === null) unsubscribe = executeActions.subscribe();
@@ -210,9 +225,7 @@ const ensureSubscribed = (): void => {
   }
 };
 
-/**
- * 挂载时调用：确保事件已订阅，并自动填入文件
- */
+/** 挂载时调用：确保事件已订阅，并自动填入文件 */
 const init = async (): Promise<void> => {
   ensureSubscribed();
   await probeActions.autoFill();
@@ -239,6 +252,8 @@ export const useHotRun = (): HotRunStore => ({
   project: computed(() => state.target.value.project),
   module: computed(() => state.target.value.module),
   moduleName: computed(() => state.target.value.moduleName),
+  boundServers: state.boundServers,
+  selectedServerIds: state.selectedServerIds,
   probes: state.probes,
   nodes: state.nodes,
   phase: state.phase,
@@ -268,11 +283,11 @@ export const useHotRun = (): HotRunStore => ({
   removeFile: probeActions.removeFile,
   refreshFile: probeActions.refreshFile,
   reprobe: probeActions.reprobe,
-  selectAll: selectionActions.selectAll,
-  selectNone: selectionActions.selectNone,
   selectFirstOnly: selectionActions.selectFirstOnly,
   toggleNode: selectionActions.toggleNode,
-  toggleServer: selectionActions.toggleServer,
+  toggleServer: probeActions.toggleServer,
+  selectAll: probeActions.selectAll,
+  selectNone: probeActions.selectNone,
   start: executeActions.start,
   previewDiff: executeActions.previewDiff,
   closeDiffPreview: executeActions.closeDiffPreview,

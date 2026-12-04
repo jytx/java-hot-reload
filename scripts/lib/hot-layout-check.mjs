@@ -145,6 +145,9 @@ const run = async () => {
     await cdp.send('Page.navigate', { url: pageUrlOf(scenario) });
     await waitFor(cdp, `document.querySelector('.dropzone .btn') !== null`, '文件选择区出现', WAIT_MS);
     await evaluate(cdp, `document.querySelector('.dropzone .btn')?.click()`);
+    // 选完文件只列出服务器，勾选（或点「全选」）才会探测
+    await waitFor(cdp, `document.querySelector('.card.nodes .srv') !== null`, '服务器列表出现', WAIT_MS);
+    await evaluate(cdp, `document.querySelector('[data-action="select-all"]')?.click()`);
     await waitFor(cdp, `document.querySelector('.card.nodes .node') !== null`, '目标节点探测完成', WAIT_MS);
     await evaluate(cdp, `document.querySelector('[data-action="run"]')?.click()`);
     await waitFor(

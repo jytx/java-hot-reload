@@ -10,6 +10,7 @@ import { makeServer } from '../helpers';
 import {
   installHotHost,
   makePrepareResult,
+  submitAndProbe,
   ENV,
   PROCESSES,
   ROOT,
@@ -72,7 +73,7 @@ describe('生产确认快照与执行互斥', () => {
     const preparing = deferred<PrepareResult>();
     host.prepare.mockReturnValue(preparing.promise);
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     const running = hot.start();
 
     // 点下去的这一刻页面就锁住（先按当前项目配置重新识别目标，再进 prepare）
@@ -96,7 +97,7 @@ describe('生产确认快照与执行互斥', () => {
     const preparing = deferred<PrepareResult>();
     host.prepare.mockReturnValue(preparing.promise);
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     const running = hot.start();
     const other = `${ROOT}/demo-order/src/main/java/com/example/demo/order/service/OtherService.java`;
 
@@ -121,7 +122,7 @@ describe('生产确认快照与执行互斥', () => {
     useProdServer();
     host.prepare.mockImplementation(async (req: { buildId: string }) => preparedWithDiff(req.buildId));
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     await hot.start();
 
     hot.cancelConfirm();
@@ -142,7 +143,7 @@ describe('生产确认快照与执行互斥', () => {
     const executing = deferred<ExecuteResult>();
     host.execute.mockReturnValue(executing.promise);
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     await hot.start();
 
     const first = hot.confirmExecute();
@@ -158,7 +159,7 @@ describe('失败阶段与结果条', () => {
   it('prepare 上传失败时上传阶段标失败，并显示失败结果条', async () => {
     host.prepare.mockRejectedValue(new Error('上传失败：连接中断'));
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     await hot.start();
 
     expect(hot.stages.value).toEqual({ compile: 'done', upload: 'fail', hash: 'idle', replace: 'idle' });
@@ -169,7 +170,7 @@ describe('失败阶段与结果条', () => {
   it('prepare class 版本校验失败时不误标成编译失败', async () => {
     host.prepare.mockRejectedValue(new Error('编译产物的 class 主版本号 61 高于目标 JVM'));
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     await hot.start();
 
     expect(hot.stages.value).toEqual({ compile: 'done', upload: 'idle', hash: 'idle', replace: 'idle' });
@@ -179,7 +180,7 @@ describe('失败阶段与结果条', () => {
   it('execute 整体抛异常时给出失败结果、记台账并允许重试', async () => {
     host.execute.mockRejectedValue(new Error('宿主链路炸了'));
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     await hot.start();
 
     expect(hot.result.value?.error).toBe('宿主链路炸了');
@@ -205,7 +206,7 @@ describe('失败阶段与结果条', () => {
       cancelled: false,
     }));
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     await hot.start();
 
     expect(hot.stages.value.upload).toBe('fail');
@@ -218,7 +219,7 @@ describe('前置拦截与低风险修复', () => {
   it('boot jar 不存在时在 prepare 前拦住', async () => {
     host.probe.mockResolvedValue({ ok: true, processes: PROCESSES, env: { ...ENV, bootJarExists: false } });
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     await hot.start();
 
     expect(host.prepare).not.toHaveBeenCalled();
@@ -227,7 +228,7 @@ describe('前置拦截与低风险修复', () => {
 
   it('重新探测会清掉上一轮结果，节点回到待执行', async () => {
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     await hot.start();
     expect(hot.result.value).not.toBeNull();
 
@@ -239,7 +240,7 @@ describe('前置拦截与低风险修复', () => {
 
   it('台账耗时包含 prepare 与 execute，而不只是替换阶段', async () => {
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     let now = 1_000;
     vi.spyOn(Date, 'now').mockImplementation(() => now);
     host.prepare.mockImplementation(async (req: { buildId: string }) => {

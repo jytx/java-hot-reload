@@ -2,8 +2,8 @@
 /**
  * @file 热更新页（页签 hot）的根组件：三个步骤 + 执行日志 + 生产环境确认框
  *
- * 交互主线是「选文件（可一次选同一个模块的多个）→ 其余自动带出 → 点一次完成」，页面分三步：
- * ① 选文件（拖拽 / 点击选择 / 粘贴路径后回车，都是追加进列表）；② 目标节点（选完文件自动探测）；
+ * 交互主线是「选文件（可一次选同一个模块的多个）→ 勾选要热更的服务器 → 点一次完成」：
+ * ① 选文件（拖拽 / 点击选择 / 粘贴路径后回车）；② 目标节点（列出绑定的服务器，勾选哪台才探测哪台）；
  * ③ 执行（拦截 → 编译上传 → 生产环境确认 → 逐节点替换），见 HotExecuteStep。
  * 未选文件时 ②③ 两区置灰；没有服务器或没有项目时给出到对应页添加的引导。
  *
@@ -110,8 +110,7 @@ const primaryGuard = createClickGuard(DOUBLE_CLICK_MS);
  * 主按钮：执行中变「中止」。
  * 「一键热更新」被双击时，第二下往往落在按钮已经变成「中止」之后，不拦就会刚启动又被中止；
  * 状态机自己也会拦住并发的两次启动，这里只管别把双击的后半下当成「中止」。
- */
-const onPrimary = (): void => {
+ */const onPrimary = (): void => {
   const now = Date.now();
   if (hot.running.value) {
     if (!primaryGuard.isRecent(PRIMARY_KEY, now)) hot.cancel();
@@ -183,6 +182,7 @@ onMounted(() => {
           <span class="step-no">2</span>
           <span class="step-title">目标节点</span>
           <span v-if="!hot.hasFile.value" class="step-hint">选择文件后自动探测</span>
+          <span v-else class="step-hint">勾选要热更的服务器，勾上会自动探测</span>
           <span class="grow" />
           <button type="button" class="btn mini" data-action="reprobe" :disabled="!hot.hasFile.value || hot.locked.value" @click="hot.reprobe()">
             重新探测
@@ -197,9 +197,10 @@ onMounted(() => {
         <p v-if="hot.moduleNotice.value !== ''" class="notice">{{ hot.moduleNotice.value }}</p>
         <NodePicker
           :has-file="hot.hasFile.value"
+          :servers="hot.boundServers.value"
+          :selected-server-ids="hot.selectedServerIds.value"
           :probes="hot.probes.value"
           :nodes="hot.nodes.value"
-          :servers="config.servers.value"
           :probing="hot.phase.value === 'probing'"
           :disabled="hot.locked.value"
           :process-pattern="hot.module.value?.processPattern ?? ''"
@@ -266,10 +267,9 @@ onMounted(() => {
 </template>
 
 <style scoped>
-/* 用 grid 分两行：上面步骤区按内容高度占位，下面执行区吃掉剩余空间。
-   不用 flex 是因为 flex 收缩时两个区会互相挤，谁都不完整。
-   第一行的上限写 max-content：步骤区的行高就等于内容高，绝不在下面空出一片；
-   第二行的下限是日志区的最小高度（--log-min，由中间那条分隔条拖动调整） */
+/* 用 grid 分两行：上面步骤区按内容高度占位（上限写 max-content：行高等于内容高，绝不空出一片），
+   下面执行区吃掉剩余空间（下限是日志区的最小高度 --log-min，由中间那条分隔条拖动调整）。
+   不用 flex 是因为 flex 收缩时两个区会互相挤，谁都不完整。 */
 .hot-panel {
   flex: 1 1 auto;
   min-height: 0;

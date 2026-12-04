@@ -13,7 +13,7 @@ import HotPanel from '../../../src/components/hot/HotPanel.vue';
 import RunLog from '../../../src/components/hot/RunLog.vue';
 import { useHotRun } from '../../../src/composables/useHotRun';
 import { useConfig } from '../../../src/composables/useConfig';
-import { installHotHost, makePrepareResult, SAMPLE, type HotHostMock } from '../../composables/use-hot-run.fixture';
+import { installHotHost, makePrepareResult, submitAndProbe, SAMPLE, type HotHostMock } from '../../composables/use-hot-run.fixture';
 import { deferred, firstArgOf } from '../../composables/hot/hot-test-context';
 import type { PrepareRequest, PrepareResult } from '../../../src/types/run';
 import type { LaunchParam } from '../../../src/types/host';
@@ -50,7 +50,7 @@ describe('主按钮', () => {
     let now = 1_700_000_000_000;
     vi.spyOn(Date, 'now').mockImplementation(() => now);
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     const pending = deferred<PrepareResult>();
     host.prepare.mockReturnValue(pending.promise);
     const wrapper = await mountPanel();
@@ -78,7 +78,7 @@ describe('主按钮', () => {
 
   it('连点两下只开一个批次', async () => {
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     const pending = deferred<PrepareResult>();
     host.prepare.mockReturnValue(pending.promise);
     const wrapper = await mountPanel();
@@ -113,7 +113,7 @@ describe('执行区的两个入口', () => {
 
   it('点「代码差异」走取差异，弹出只读预览框', async () => {
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     const wrapper = await mountPanel();
 
     await wrapper.find('[data-action="preview-diff"]').trigger('click');
@@ -131,7 +131,7 @@ describe('执行区的两个入口', () => {
 describe('文件行的「刷新」', () => {
   it('点一下：重新读那个文件，并按内容里的包名与类名修正类全名', async () => {
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     host.readTextFile.mockResolvedValue(
       'package com.other.pkg;\n\npublic class SaleOrderService { }\n',
     );
@@ -146,7 +146,7 @@ describe('文件行的「刷新」', () => {
 
   it('文件读不到时从列表里移除', async () => {
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     host.readTextFile.mockResolvedValue(null);
     const wrapper = await mountPanel();
 
@@ -160,7 +160,7 @@ describe('文件行的「刷新」', () => {
 describe('事件订阅常驻', () => {
   it('面板卸载后宿主推来的日志仍然写进状态', async () => {
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     const pending = deferred<PrepareResult>();
     host.prepare.mockReturnValue(pending.promise);
     const wrapper = await mountPanel();

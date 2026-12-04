@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { useHotRun } from '../../src/composables/useHotRun';
 import { useConfig } from '../../src/composables/useConfig';
 import { makeServer } from '../helpers';
-import { installHotHost, makePrepareResult, SAMPLE, type HotHostMock } from './use-hot-run.fixture';
+import { installHotHost, makePrepareResult, submitAndProbe, SAMPLE, type HotHostMock } from './use-hot-run.fixture';
 
 let host: HotHostMock;
 
@@ -43,7 +43,7 @@ describe('台账', () => {
       ],
     }));
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     await hot.start();
     await hot.confirmExecute();
 
@@ -61,7 +61,7 @@ describe('台账', () => {
 
   it('没开「提交前对比」的服务器取不到差异：台账里没有差异，但记录照常写入', async () => {
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     await hot.start();
 
     const ledger = useConfig().ledger.value;

@@ -35,7 +35,9 @@ describe('切回页签时的自动填入', () => {
     // 手选的文件还在，也没有因为剪贴板残留而把 SAMPLE 再加一遍
     expect(hot.files.value.map((file) => file.path)).toEqual([SAMPLE, OTHER]);
     expect(hot.classNames.value).toContain('com.example.demo.order.service.OtherService');
-    expect(hot.nodes.value).toHaveLength(2);
+    // 选文件不连服务器：服务器列出来了，节点要等勾选
+    expect(hot.boundServers.value).toHaveLength(1);
+    expect(hot.nodes.value).toHaveLength(0);
   });
 
   it('剪贴板里是新复制的路径时才切换过去', async () => {
@@ -69,7 +71,9 @@ describe('切回页签时的自动填入', () => {
     await hot.init();
 
     expect(hot.files.value.map((file) => file.path)).toEqual([SAMPLE]);
-    expect(hot.nodes.value).toHaveLength(2);
+    // 服务器列出来了，节点要等用户勾选
+    expect(hot.boundServers.value).toHaveLength(1);
+    expect(hot.nodes.value).toHaveLength(0);
   });
 });
 
@@ -77,6 +81,7 @@ describe('执行前按当前项目配置重新识别', () => {
   it('项目页改了 mvn 路径之后，prepare 带的是新路径', async () => {
     const hot = useHotRun();
     await hot.submit(SAMPLE);
+    await hot.selectAll();
     const [first] = projects;
     if (first === undefined) throw new Error('夹具里应有一个项目');
     useConfig().saveProjects([{ ...first, mvnPath: '/opt/maven-new/bin/mvn' }]);
@@ -87,13 +92,14 @@ describe('执行前按当前项目配置重新识别', () => {
     expect(request.project.mvnPath).toBe('/opt/maven-new/bin/mvn');
   });
 
-  it('模块改绑了服务器之后，点一键热更新先按新绑定重新探测，不拿旧节点去执行', async () => {
+  it('模块改绑了服务器之后，点一键热更新先停下来说明绑定变了，重新勾选后才执行', async () => {
     const [first] = projects;
     if (first === undefined) throw new Error('夹具里应有一个项目');
     const [base] = servers;
     if (base === undefined) throw new Error('夹具里应有一台服务器');
     const hot = useHotRun();
     await hot.submit(SAMPLE);
+    await hot.selectAll();
     expect(hot.nodes.value.map((node) => node.target.serverId)).toEqual(['s1', 's1']);
 
     useConfig().saveServers([
@@ -105,24 +111,32 @@ describe('执行前按当前项目配置重新识别', () => {
     ]);
     await hot.start();
 
+    // 绑定变了：停下来说明，不拿旧节点去执行
     expect(ctx.host().prepare).not.toHaveBeenCalled();
     expect(useToast().message.value).toContain('绑定变了');
     expect(hot.phase.value).toBe('ready');
+    // 服务器列表换成新的绑定，节点与勾选都清空，等用户重新勾
+    expect(hot.boundServers.value.map((server) => server.id)).toEqual(['s2']);
+    expect(hot.nodes.value).toHaveLength(0);
+    expect(hot.selectedServerIds.value).toEqual([]);
+
+    // 用户勾选新绑定的服务器：探测出节点，再点一次才真正执行
+    await hot.selectAll();
     expect(hot.nodes.value.map((node) => node.target.serverId)).toEqual(['s2', 's2']);
     expect(ctx.host().probe.mock.calls.at(-1)?.[0]).toMatchObject({ id: 's2' });
 
-    // 确认节点后再点一次才真正执行，且连的是新绑定的服务器
     await hot.start();
     expect(ctx.host().prepare).toHaveBeenCalledTimes(1);
     const request = firstArgOf<PrepareRequest>(ctx.host().prepare, 0);
     expect(request.servers.map((server) => server.id)).toEqual(['s2']);
   });
 
-  it('模块的进程特征改了，也先按新特征重新探测', async () => {
+  it('模块的进程特征改了，也先停下来说明，重新勾选后按新特征探测', async () => {
     const [first] = projects;
     if (first === undefined) throw new Error('夹具里应有一个项目');
     const hot = useHotRun();
     await hot.submit(SAMPLE);
+    await hot.selectAll();
     useConfig().saveProjects([
       { ...first, modules: [makeModule({ id: 'm1', moduleDir: 'demo-order', processPattern: 'java.*demo-base', serverIds: ['s1'] })] },
     ]);
@@ -130,6 +144,11 @@ describe('执行前按当前项目配置重新识别', () => {
     await hot.start();
 
     expect(ctx.host().prepare).not.toHaveBeenCalled();
+    expect(useToast().message.value).toContain('绑定变了');
+    expect(hot.nodes.value).toHaveLength(0);
+
+    // 重新勾选后按新的进程特征探测：匹配到的是 base 模块那个进程
+    await hot.selectAll();
     expect(hot.nodes.value.map((node) => node.target.pid)).toEqual([22031]);
   });
 
@@ -164,6 +183,7 @@ describe('执行前按当前项目配置重新识别', () => {
     if (first === undefined) throw new Error('夹具里应有一个项目');
     const hot = useHotRun();
     await hot.submit(SAMPLE);
+    await hot.selectAll();
     // 换一个内容相同的新对象：页面不该把它当成绑定变了
     useConfig().saveProjects([{ ...first, name: 'DemoProject 改名' }]);
     const probesBefore = ctx.host().probe.mock.calls.length;
@@ -175,7 +195,7 @@ describe('执行前按当前项目配置重新识别', () => {
     expect(hot.result.value?.succeeded).toBe(2);
   });
 
-  it('被拦截后把项目加回来：点一次重新探测出节点，再点一次才执行', async () => {
+  it('被拦截后把项目加回来：重新勾选服务器出节点，再点一次才执行', async () => {
     const hot = useHotRun();
     await hot.submit(SAMPLE);
     useConfig().saveProjects([]);
@@ -186,9 +206,14 @@ describe('执行前按当前项目配置重新识别', () => {
 
     useConfig().saveProjects(projects);
     await hot.start();
-    // 节点在拦截时已经清空：这一次只负责按恢复后的绑定探测出节点，不直接执行
+    // 项目被删过：绑定变了，节点与勾选都清空，这一次只负责更新服务器列表
     expect(ctx.host().prepare).not.toHaveBeenCalled();
     expect(hot.phase.value).toBe('ready');
+    expect(hot.boundServers.value).toHaveLength(1);
+    expect(hot.nodes.value).toHaveLength(0);
+
+    // 用户勾选服务器：探测出节点，这时才具备执行条件
+    await hot.selectAll();
     expect(hot.canStart.value).toBe(true);
     expect(hot.nodes.value).toHaveLength(2);
 
@@ -198,7 +223,7 @@ describe('执行前按当前项目配置重新识别', () => {
 });
 
 describe('绑定补上之后再进页面', () => {
-  it('模块后来绑定了，再进入时自动探测出节点', async () => {
+  it('模块后来绑定了，再进入时服务器列表更新；勾选后才探测出节点', async () => {
     useConfig().saveProjects([makeProject({ id: 'p1', name: 'DemoProject', rootPath: ROOT, modules: [] })]);
     const hot = useHotRun();
     await hot.submit(SAMPLE);
@@ -210,6 +235,11 @@ describe('绑定补上之后再进页面', () => {
 
     expect(hot.moduleNotice.value).toBe('');
     expect(hot.module.value?.moduleDir).toBe('demo-order');
+    // 服务器列出来了，节点要等用户勾选
+    expect(hot.boundServers.value).toHaveLength(1);
+    expect(hot.nodes.value).toHaveLength(0);
+
+    await hot.selectAll();
     expect(hot.nodes.value).toHaveLength(2);
   });
 });

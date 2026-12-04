@@ -24,10 +24,16 @@ export interface ProbeActions extends TargetSource {
   removeFile(path: string): Promise<void>;
   /** 重新读一个文件的内容，按内容里的 package 与类型声明修正类全名 */
   refreshFile(path: string): Promise<void>;
-  /** 进入插件时自动填入文件：剪贴板里是新路径就切换过去，否则保留当前选择；项目配置变了就重新探测 */
+  /** 进入插件时自动填入文件：剪贴板里是新路径就切换过去，否则保留当前选择 */
   autoFill(): Promise<void>;
-  /** 重新探测（强制连一次，忽略探测缓存） */
+  /** 重新探测已勾选的服务器（强制连一次，忽略探测缓存） */
   reprobe(): Promise<void>;
+  /** 勾选 / 取消勾选某台服务器：勾上就探测它 */
+  toggleServer(serverId: string): Promise<void>;
+  /** 勾选全部绑定的服务器并逐台探测 */
+  selectAll(): Promise<void>;
+  /** 取消勾选全部服务器 */
+  selectNone(): void;
   /** 用户点了「选择文件」 */
   pick(): Promise<void>;
   /** 用户拖了一组文件进来 */
@@ -65,7 +71,7 @@ export const createProbeActions = (state: HotState): ProbeActions => {
 
   /**
    * 进入插件时自动填入文件：剪贴板里是新复制的 .java 路径就切换过去，否则保留当前选择；
-   * 还没有任何选择时恢复上次选择的文件。项目配置变了的话按新配置重新探测。
+   * 还没有任何选择时恢复上次选择的文件。项目配置变了的话，服务器列表跟着换，用户重新勾选即可。
    */
   const autoFill = async (): Promise<void> => {
     if (core.isLocked()) return;
@@ -75,21 +81,18 @@ export const createProbeActions = (state: HotState): ProbeActions => {
       await core.replaceWith(clipboard.paths);
       return;
     }
-    const sync = await core.syncTarget();
-    if (state.target.value.project !== null) {
-      if (!sync.invalid && sync.stale) await core.probeBound();
-      return;
-    }
+    await core.syncTarget();
+    if (state.target.value.project !== null) return;
     const last = useConfig().lastFiles.value;
     // 上次的文件有被删掉的就什么都不填，不拿一句「文件不存在」迎接刚进来的用户
     if (last.length > 0 && (await allExist(last))) await core.replaceWith(last);
   };
 
-  /** 重新探测：先按当前项目配置重新识别，再强制连一次服务器（忽略探测缓存） */
+  /** 重新探测已勾选的服务器：先按当前项目配置重新识别，再强制连一次（忽略探测缓存） */
   const reprobe = async (): Promise<void> => {
     if (core.isLocked()) return;
     await core.syncTarget();
-    await core.probeServers((server) => useProbe().reprobe(server));
+    await core.probeServers(state.selectedServerIds.value, (server) => useProbe().reprobe(server));
   };
 
   /** 用户点了「选择文件」：对话框可多选，选中的追加进列表 */
@@ -167,6 +170,9 @@ export const createProbeActions = (state: HotState): ProbeActions => {
     syncTarget: core.syncTarget,
     autoFill,
     reprobe,
+    toggleServer: core.toggleServer,
+    selectAll: core.selectAllServers,
+    selectNone: core.selectNoServers,
     pick,
     drop,
     submit,

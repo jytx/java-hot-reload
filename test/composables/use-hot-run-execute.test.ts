@@ -11,6 +11,7 @@ import {
   installHotHost,
   makeExecuteResult,
   makePrepareResult,
+  submitAndProbe,
   ENV,
   PROCESSES,
   ROOT,
@@ -43,7 +44,7 @@ afterEach(() => {
 describe('执行', () => {
   it('一键热更新：编译上传后逐节点替换，成功后出结果条并记台账', async () => {
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     await hot.start();
 
     expect(host.prepare).toHaveBeenCalledTimes(1);
@@ -64,7 +65,7 @@ describe('执行', () => {
   it('prepare 失败时不执行替换，结果条记为失败', async () => {
     host.prepare.mockRejectedValue(new Error('编译失败'));
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     await hot.start();
 
     expect(host.execute).not.toHaveBeenCalled();
@@ -75,7 +76,7 @@ describe('执行', () => {
   it('服务器上没有安装 Arthas 时拦住，不进入 prepare', async () => {
     host.probe.mockResolvedValue({ ok: true, processes: PROCESSES, env: { ...ENV, arthasVersions: [] } });
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     await hot.start();
 
     expect(host.prepare).not.toHaveBeenCalled();
@@ -103,7 +104,7 @@ describe('执行', () => {
       ],
     }));
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     await hot.start();
 
     expect(hot.confirmVisible.value).toBe(true);
@@ -120,7 +121,7 @@ describe('执行', () => {
       makeServer({ id: 's1', name: '192.168.1.101', host: '192.168.1.101', username: 'root', env: '生产', compareBeforeApply: true }),
     ]);
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     await hot.start();
 
     expect(hot.confirmVisible.value).toBe(true);
@@ -135,7 +136,7 @@ describe('执行', () => {
     useThreeNodes();
     host.execute.mockImplementation(async (_buildId, targets) => makeExecuteResult(targets, 31012));
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     await hot.start();
 
     expect(hot.result.value?.failed).toBe(1);
@@ -154,7 +155,7 @@ describe('执行', () => {
       makeExecuteResult(targets, 31012),
     );
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     await hot.start();
     expect(host.execute).toHaveBeenCalledTimes(1);
 
@@ -168,7 +169,7 @@ describe('执行', () => {
 
   it('中止：编译上传期间把中止请求交给宿主，运行结束后再点不再发给宿主', async () => {
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     host.prepare.mockImplementation(async (req) => ({ ...makePrepareResult(), buildId: req.buildId }));
     await hot.start();
 
@@ -181,7 +182,7 @@ describe('执行', () => {
 describe('产物', () => {
   it('prepare 之后才有产物清单与主版本号', async () => {
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     expect(hot.classFiles.value).toHaveLength(0);
     expect(hot.majorVersion.value).toBeNull();
 
@@ -195,7 +196,7 @@ describe('产物', () => {
 
   it('prepare 的请求里带上目标 JVM 的主版本号与需要取差异的节点', async () => {
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     await hot.start();
 
     const request = host.prepare.mock.calls[0]?.[0] as {
@@ -214,7 +215,7 @@ describe('产物', () => {
 
   it('一次热更多个文件：请求里带上全部文件与类，台账一条记录里列出全部类', async () => {
     const hot = useHotRun();
-    await hot.submit(`${SAMPLE}\n${SAMPLE_2}`);
+    await submitAndProbe(hot, `${SAMPLE}\n${SAMPLE_2}`);
     expect(hot.files.value.map((file) => file.className)).toEqual([SAMPLE_CLASS, SAMPLE_2_CLASS]);
 
     host.prepare.mockImplementation(async (req) => ({
@@ -274,7 +275,7 @@ describe('产物', () => {
       ],
     }));
     const hot = useHotRun();
-    await hot.submit(`${SAMPLE}\n${SAMPLE_2}`);
+    await submitAndProbe(hot, `${SAMPLE}\n${SAMPLE_2}`);
     await hot.start();
 
     expect(hot.confirmVisible.value).toBe(true);

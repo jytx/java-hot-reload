@@ -22,6 +22,9 @@ export default [
 
   // 文件对话框多选：同模块的两个进了列表，另一个模块的被拒
   { kind: 'click', selector: '.dropzone .btn' },
+  // 选完文件只列出服务器，勾选后才探测
+  { kind: 'waitFor', selector: '.card.nodes .srv', state: 'visible' },
+  { kind: 'click', selector: '.card.nodes .srv input' },
   { kind: 'waitFor', selector: '.card.nodes .node', state: 'visible' },
   { kind: 'assert', selector: '.file-row:nth-child(1)', text: 'SaleOrderService.java' },
   { kind: 'assert', selector: '.file-row:nth-child(1)', text: 'com.example.demo.order.service.SaleOrderService' },

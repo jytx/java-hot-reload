@@ -11,7 +11,7 @@ import { useToast } from '../../../src/composables/useToast';
 import { formatResultText } from '../../../src/components/hot/hot-format';
 import { makeProbeProcess, makeServer } from '../../helpers';
 import { toTargetProcess } from '../../../src/core/process-match';
-import { SAMPLE, makePrepareResult } from '../use-hot-run.fixture';
+import { SAMPLE, makePrepareResult, submitAndProbe } from '../use-hot-run.fixture';
 import { deferred, firstArgOf, useHotTestContext } from './hot-test-context';
 import type { ExecuteResult, PrepareRequest, PrepareResult } from '../../../src/types/run';
 
@@ -35,7 +35,7 @@ describe('中止不是失败', () => {
   it('编译期间点了中止、宿主以「已取消」停下：结果条是已中止，不记台账、不通知、不算失败', async () => {
     ctx.host().prepare.mockRejectedValue(new Error('已取消'));
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
 
     await hot.start();
 
@@ -53,7 +53,7 @@ describe('中止不是失败', () => {
   it('普通编译失败仍然按失败呈现并记台账', async () => {
     ctx.host().prepare.mockRejectedValue(new Error('编译失败'));
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
 
     await hot.start();
 
@@ -68,7 +68,7 @@ describe('中止落宿主最后一次检查之后', () => {
   it('上传或取差异期间点了中止：prepare 即使正常返回也不弹确认框、不进入节点替换', async () => {
     useProdServer();
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     const { pending } = holdPrepare();
     const running = hot.start();
     await vi.waitFor(() => expect(ctx.host().prepare).toHaveBeenCalledTimes(1));
@@ -104,7 +104,7 @@ describe('中止落宿主最后一次检查之后', () => {
   it('没点中止时仍然先弹确认框', async () => {
     useProdServer();
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     const { pending } = holdPrepare();
     const running = hot.start();
     await vi.waitFor(() => expect(ctx.host().prepare).toHaveBeenCalledTimes(1));
@@ -135,7 +135,7 @@ describe('中止落宿主最后一次检查之后', () => {
 describe('中止请求本身', () => {
   it('重复点中止只向宿主发一次，日志说明会在哪一步停下', async () => {
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     const { pending } = holdPrepare();
     const running = hot.start();
     await vi.waitFor(() => expect(ctx.host().prepare).toHaveBeenCalledTimes(1));
@@ -156,7 +156,7 @@ describe('中止请求本身', () => {
 
   it('节点替换期间点中止：提示当前节点做完即停', async () => {
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     const executing = deferred<ExecuteResult>();
     ctx.host().execute.mockReturnValue(executing.promise);
     const running = hot.start();
@@ -179,7 +179,7 @@ describe('中止请求本身', () => {
 
   it('没有正在进行的批次时不向宿主发中止', async () => {
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
 
     hot.cancel();
 
@@ -195,7 +195,7 @@ describe('台账写入结果如实反馈', () => {
       throw new Error('数据库只读');
     };
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
 
     await hot.start();
 
@@ -209,7 +209,7 @@ describe('台账写入结果如实反馈', () => {
 
   it('台账正常写入时结果条才写「已记入台账」', async () => {
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
 
     await hot.start();
 

@@ -3,8 +3,7 @@
  *
  * 状态由 useHotRun.ts 创建后传进来。确认框展示与真实执行共用同一份只读快照；
  * 编译/上传/替换期间禁止换文件或重新探测，避免并发批次互相覆盖。
- * 中止相关的纯规则（认出「已取消」、中止时的结果与阶段）在同目录的 hot/run-outcome.ts，
- * 台账写入在 hot/run-ledger.ts。
+ * 中止相关的纯规则在同目录 hot/run-outcome.ts，台账写入在 hot/run-ledger.ts。
  */
 import { computed, type ComputedRef } from 'vue';
 import type { PrepareRequest, TargetProcess } from '../types/run';
@@ -30,11 +29,8 @@ import { cancelNoticeOf, isCancelledMessage } from './hot/run-outcome';
 import { nodeKeyOf, pushLogOf, subscribeRunEvents } from './useHotRun.events';
 import type { TargetSource, TargetSync } from './useHotRun.probe';
 
-/**
- * 一轮运行的目的
- * - execute：完整热更 —— prepare 之后按环境决定弹确认框还是直接替换，最后记台账；
- * - preview：只取差异 —— prepare 之后弹出只读的差异框就收场，不替换任何 class，也不记台账。
- */
+/** 一轮运行的目的：execute 完整热更（prepare 后弹确认框或直接替换，最后记台账）；
+ *  preview 只取差异（prepare 后弹只读差异框就收场，不替换 class，也不记台账）。 */
 
 /** 执行流程的动作 */
 export interface ExecuteActions {
@@ -140,8 +136,9 @@ export const createExecuteActions = (state: HotState, targetSource: TargetSource
       return;
     }
     if (sync.stale) {
-      useToast().show('模块的绑定变了，已按新的绑定重新探测；请确认节点后再点一次');
-      await targetSource.probeBound();
+      // 绑定变了：节点与勾选都作废了，页面回到可操作的状态，等用户重新勾选
+      state.phase.value = 'ready';
+      useToast().show('模块的绑定变了，服务器列表已更新，请重新勾选要热更的机器');
       return;
     }
     const { project, module } = state.target.value;
@@ -150,6 +147,8 @@ export const createExecuteActions = (state: HotState, targetSource: TargetSource
     const selected = state.nodes.value.filter((node) => clickedKeys.has(nodeKeyOf(node.target)));
     const reason = preflightReasonOf(selected, state.probes.value, config.servers.value, project);
     if (reason !== null) {
+      // 文件与模块都还在，只是目标没选好：页面回到可操作的状态，用户改完勾选再点
+      state.phase.value = 'ready';
       useToast().show(reason);
       return;
     }

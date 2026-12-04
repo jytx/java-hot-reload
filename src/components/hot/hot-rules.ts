@@ -130,6 +130,12 @@ export interface HotState {
   readonly fileError: Ref<string>;
   readonly moduleNotice: Ref<string>;
   readonly target: Ref<HotTarget>;
+  /** 模块绑定的服务器（本地配置，不需要连服务器就能列出来） */
+  readonly boundServers: Ref<readonly ServerConfig[]>;
+  /** 用户勾选、要探测并纳入本次热更的服务器 id */
+  readonly selectedServerIds: Ref<readonly string[]>;
+  /** 页面上的探测结果是按哪一份绑定探测出来的（空串 = 还没探测过） */
+  readonly probedBindingKey: Ref<string>;
   readonly probes: Ref<ServerProbe[]>;
   readonly nodes: Ref<HotNode[]>;
   readonly phase: Ref<HotPhase>;
@@ -151,14 +157,25 @@ export interface HotState {
 }
 
 /**
- * 清空上一次执行留下的状态（换文件、重新探测时调用）：节点、探测结果、结果条与流水线都回到起点
+ * 清掉上一轮的探测结果（重新探测时调用）：节点、探测结果、结果条与流水线都回到起点
+ *
+ * 不动用户勾选的服务器：重新探测的正是用户已经选好的那几台。
  * @param state - 页面状态
  */
-export const resetRunStateOf = (state: HotState): void => {
+export const resetProbeStateOf = (state: HotState): void => {
   state.nodes.value = [];
   state.probes.value = [];
   resetRoundStateOf(state);
   state.phase.value = 'idle';
+};
+
+/**
+ * 清空上一次执行留下的状态（换文件、重新探测时调用）：节点、探测结果、服务器勾选、结果条与流水线都回到起点
+ * @param state - 页面状态
+ */
+export const resetRunStateOf = (state: HotState): void => {
+  resetProbeStateOf(state);
+  state.selectedServerIds.value = [];
 };
 
 /**

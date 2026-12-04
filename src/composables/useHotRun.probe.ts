@@ -1,5 +1,5 @@
 /**
- * @file 热更新页「识别与探测」的核心：维护文件列表 → 认出项目与模块 → 探测目标节点
+ * @file 热更新页「识别与探测」的核心：维护文件列表 → 认出项目与模块 → 列出服务器 → 勾选后探测
  *
  * 用户选文件的各个入口（对话框 / 拖拽 / 粘贴 / 进入插件时自动填入 / 重新探测）在同目录 hot/probe-entries.ts，
  * 它们都落到这里的核心能力上。状态由 useHotRun.ts 创建后传进来（工厂函数），本模块不持有自己的状态。
@@ -8,6 +8,9 @@
  *
  * 文件列表是追加式的：拖拽、粘贴、对话框多选都是往列表里加；剪贴板自动填入与恢复上次选择
  * 是「切到这几个文件」，替换整个列表。全部文件必须属于同一个模块（目标节点按模块探测）。
+ *
+ * 探测的时机由用户决定：选完文件只把模块绑定的服务器列出来（那是本地配置，不用连服务器），
+ * 用户勾选哪台才探测哪台 —— 大多数时候只想动生产那几台，没必要每回都把所有机器连一遍。
  */
 import type { ProbeResult } from '../types/probe';
 import type { ServerConfig } from '../types/config';
@@ -19,12 +22,13 @@ import { bindingKeyOf } from '../core/java/path';
 import {
   EMPTY_HOT_TARGET,
   isLockedPhase,
+  resetArtifactsOf,
   resetRunStateOf,
   type HotFile,
   type HotState,
   type HotTarget,
 } from '../components/hot/hot-rules';
-import { mergeProbeOutcomes, type ServerOutcome } from './hot/probe-outcome';
+import { createServerSelection } from './hot/server-selection';
 import { linesOf, moduleNoticeOf, planFileMerge, removeFileOf, rejectionNoticeOf, type RejectedFile } from './hot/file-merge';
 
 /** 按当前项目配置重新识别的结果 */
@@ -39,7 +43,7 @@ export interface TargetSync {
 export interface TargetSource {
   /** 按当前项目配置重新识别已选的全部文件 */
   syncTarget(): Promise<TargetSync>;
-  /** 用探测缓存探测模块绑定的全部服务器（绑定变了之后由执行流程触发，不强制重连） */
+  /** 探测用户勾选的服务器（绑定变了之后由执行流程触发，不强制重连） */
   probeBound(): Promise<void>;
 }
 
@@ -55,11 +59,20 @@ export interface ClipboardPaths {
 export interface ProbeCore extends TargetSource {
   /** 是否处于锁定阶段（探测、编译、确认、执行期间不允许换文件或重探测） */
   isLocked(): boolean;
-  /** 探测模块绑定的全部服务器，并按进程特征筛出目标节点 */
-  probeServers(probeOne: (server: ServerConfig) => Promise<ProbeResult>): Promise<void>;
-  /** 写入新的文件列表并探测目标节点 */
+  /** 探测指定的服务器，并按进程特征筛出目标节点 */
+  probeServers(
+    serverIds: readonly string[],
+    probeOne: (server: ServerConfig) => Promise<ProbeResult>,
+  ): Promise<void>;
+  /** 勾选 / 取消勾选某台服务器：勾上就探测它，取消就把它排除在本次热更之外 */
+  toggleServer(serverId: string): Promise<void>;
+  /** 勾选全部绑定的服务器并逐台探测 */
+  selectAllServers(): Promise<void>;
+  /** 取消勾选全部服务器（探测结果留着，只是不再纳入热更） */
+  selectNoServers(): void;
+  /** 写入新的文件列表（识别出模块并列出服务器，不探测） */
   applyFileSet(files: readonly HotFile[], target: HotTarget, rejected: readonly RejectedFile[]): Promise<void>;
-  /** 把一批路径并入文件列表并探测目标节点 */
+  /** 把一批路径并入文件列表 */
   acceptFiles(base: readonly HotFile[], incoming: readonly string[]): Promise<void>;
   /** 用一批路径替换整个文件列表（剪贴板自动填入、恢复上次选择） */
   replaceWith(paths: readonly string[]): Promise<void>;
@@ -77,61 +90,37 @@ export interface ProbeCore extends TargetSource {
 export const createProbeCore = (state: HotState): ProbeCore => {
   /** 上次读到的剪贴板内容：只有它变了才说明用户复制了新路径 */
   let lastClipboard = '';
-  /** 页面上的节点列表是按哪一份绑定探测出来的 */
-  let probedBindingKey = '';
 
   /** 探测、编译、确认、执行期间不允许换文件或重探测 */
   const isLocked = (): boolean => isLockedPhase(state.phase.value);
 
-  /** 探测模块绑定的全部服务器，并按进程特征筛出目标节点 */
-  const probeServers = async (
-    probeOne: (server: ServerConfig) => Promise<ProbeResult>,
-  ): Promise<void> => {
-    if (isLocked()) return;
-    const binding = state.target.value.module;
-    if (binding === null) return;
-    // 重新探测意味着上一轮结论作废，先清掉结果条与节点状态，避免新旧信息并存
-    resetRunStateOf(state);
-    const config = useConfig();
-    const servers = binding.serverIds
-      .map((id) => config.servers.value.find((item) => item.id === id))
-      .filter((item): item is ServerConfig => item !== undefined);
-    if (servers.length === 0) {
-      state.moduleNotice.value = `模块「${binding.moduleDir}」没有绑定任何服务器，请到「项目」页选择部署服务器`;
-      state.phase.value = 'ready';
-      return;
-    }
-    state.phase.value = 'probing';
-    const outcomes: ServerOutcome[] = await Promise.all(
-      servers.map(async (server) => {
-        try {
-          return { server, result: await probeOne(server) };
-        } catch (err) {
-          const failed: ProbeResult = { ok: false, error: (err as Error).message };
-          return { server, result: failed };
-        }
-      }),
-    );
-    const merged = mergeProbeOutcomes(outcomes, binding.processPattern);
-    state.probes.value = merged.probes;
-    state.nodes.value = merged.nodes;
-    state.phase.value = 'ready';
-    probedBindingKey = bindingKeyOf(state.target.value);
-  };
+  /** 服务器的勾选与探测在同目录 hot/server-selection.ts */
+  const servers = createServerSelection(state);
 
   /**
-   * 写入新的文件列表并探测目标节点
+   * 写入新的文件列表：识别出模块并列出它绑定的服务器（不探测，探测由用户勾选时触发）
+   *
+   * 绑定（模块 + 进程特征 + 服务器列表）没变时，探测结果与用户的勾选都留着 ——
+   * 同一个模块里再加一个文件，目标节点还是那些，不必让用户重新勾一遍。
    * @param files - 新的文件列表
    * @param target - 文件列表共同归属的项目与模块
    * @param rejected - 没能加入的文件（列表为空时第一个原因显示成红字）
    */
   const applyFileSet = async (files: readonly HotFile[], target: HotTarget, rejected: readonly RejectedFile[]): Promise<void> => {
+    const previousKey = bindingKeyOf(state.target.value);
     state.files.value = [...files];
     state.target.value = files.length === 0 ? EMPTY_HOT_TARGET : target;
     state.fileError.value = files.length === 0 ? (rejected[0]?.reason ?? '') : '';
     state.moduleNotice.value = moduleNoticeOf(target, files.length > 0);
-    resetRunStateOf(state);
-    probedBindingKey = '';
+    const nextKey = bindingKeyOf(state.target.value);
+    if (nextKey !== previousKey) {
+      // 绑定变了：探测结果、节点与用户的勾选都作废，得重新勾一遍
+      resetRunStateOf(state);
+      state.probedBindingKey.value = '';
+    } else {
+      // 绑定没变：目标节点还是那些，但上一次编译的产物与结果对不上新文件了
+      resetArtifactsOf(state);
+    }
     const paths = files.map((file) => file.path);
     try {
       // 列表清空时把「上次选择」也清掉，下次进入插件不再恢复
@@ -143,12 +132,18 @@ export const createProbeCore = (state: HotState): ProbeCore => {
         text: `上次选择的文件没能保存：${(err as Error).message}`,
       });
     }
-    if (target.module === null || files.length === 0) return;
-    await probeServers((server) => useProbe().probe(server));
+    if (target.module === null || files.length === 0) {
+      state.boundServers.value = [];
+      return;
+    }
+    state.boundServers.value = servers.boundServers();
+    if (state.boundServers.value.length === 0) {
+      state.moduleNotice.value = `模块「${target.module.moduleDir}」没有绑定任何服务器，请到「项目」页选择部署服务器`;
+    }
   };
 
   /**
-   * 把一批路径并入文件列表并探测目标节点
+   * 把一批路径并入文件列表
    * @param base - 并入之前的文件列表（替换整个列表时传空数组）
    * @param incoming - 新的路径
    */
@@ -199,7 +194,7 @@ export const createProbeCore = (state: HotState): ProbeCore => {
       state.target.value = EMPTY_HOT_TARGET;
       state.moduleNotice.value = '';
       resetRunStateOf(state);
-      probedBindingKey = '';
+      state.probedBindingKey.value = '';
       return { invalid: true, stale: true };
     }
     state.fileError.value = '';
@@ -214,12 +209,16 @@ export const createProbeCore = (state: HotState): ProbeCore => {
     state.moduleNotice.value = moduleNoticeOf(plan.target, true);
     if (plan.target.module === null) {
       if (state.nodes.value.length > 0) resetRunStateOf(state);
-      probedBindingKey = '';
+      state.boundServers.value = [];
+      state.probedBindingKey.value = '';
       return { invalid: true, stale: true };
     }
     const key = bindingKeyOf(plan.target);
-    // 节点列表是按别的绑定探测出来的：留着就会按旧的服务器执行，先清掉，由调用方决定要不要重新探测
-    const stale = key !== probedBindingKey;
+    // 绑定的服务器列表可能变了：界面上列的服务器要跟着换
+    state.boundServers.value = servers.boundServers();
+    // 探测结果是按别的绑定探测出来的：留着就会按旧的服务器执行，先清掉，由用户重新勾选
+    // 还没探测过（probedBindingKey 为空）不算绑定变了 —— 那只是还没开始勾
+    const stale = state.probedBindingKey.value !== '' && key !== state.probedBindingKey.value;
     if (stale) resetRunStateOf(state);
     return { invalid: false, stale };
   };
@@ -252,18 +251,21 @@ export const createProbeCore = (state: HotState): ProbeCore => {
   /** 清掉模块级的记忆：测试之间隔离用 */
   const forget = (): void => {
     lastClipboard = '';
-    probedBindingKey = '';
+    state.probedBindingKey.value = '';
   };
 
-  /** 用探测缓存探测模块绑定的全部服务器 */
+  /** 探测用户勾选的服务器（用探测缓存） */
   const probeBound = async (): Promise<void> => {
-    await probeServers((server) => useProbe().probe(server));
+    await servers.probeServers(state.selectedServerIds.value, (server) => useProbe().probe(server));
   };
 
   return {
     isLocked,
-    probeServers,
+    probeServers: servers.probeServers,
     probeBound,
+    toggleServer: servers.toggleServer,
+    selectAllServers: servers.selectAll,
+    selectNoServers: servers.selectNone,
     applyFileSet,
     acceptFiles,
     syncTarget,

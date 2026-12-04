@@ -10,7 +10,7 @@ import DiffView from '../../../src/components/hot/DiffView.vue';
 import HotPanel from '../../../src/components/hot/HotPanel.vue';
 import { useHotRun } from '../../../src/composables/useHotRun';
 import { useConfig } from '../../../src/composables/useConfig';
-import { installHotHost, SAMPLE } from '../../composables/use-hot-run.fixture';
+import { installHotHost, SAMPLE, submitAndProbe } from '../../composables/use-hot-run.fixture';
 import { makeServer } from '../../helpers';
 import type { DiffSource } from '../../../src/types/run';
 
@@ -196,7 +196,7 @@ describe('HotPanel 生产确认路径', () => {
     const hot = useHotRun();
     panel = mount(HotPanel, { attachTo: document.body });
     await flushPromises();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     await hot.start();
     await nextTick();
 

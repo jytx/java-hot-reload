@@ -26,9 +26,13 @@ const stubPlatform = (picked: string[]): HotHostMock => {
 };
 
 describe('一次选多个文件', () => {
-  it('粘贴多行路径：全部加入列表并认出各自的类，只探测一次', async () => {
+  it('粘贴多行路径：全部加入列表并认出各自的类，勾选服务器后只探测一次', async () => {
     const hot = useHotRun();
     await hot.submit(`${SAMPLE}\n${SAMPLE_2}`);
+    // 选文件不连服务器；勾选之后才探测
+    expect(ctx.host().probe).not.toHaveBeenCalled();
+
+    await hot.selectAll();
 
     expect(hot.files.value.map((file) => file.path)).toEqual([SAMPLE, SAMPLE_2]);
     expect(hot.classNames.value).toEqual([SAMPLE_CLASS, SAMPLE_2_CLASS]);
@@ -58,6 +62,7 @@ describe('一次选多个文件', () => {
   it('不同模块的文件不能一起热更：拒绝并用轻提示说明原因，原有选择与节点不变', async () => {
     const hot = useHotRun();
     await hot.submit(SAMPLE);
+    await hot.selectAll();
     const nodesBefore = hot.nodes.value.length;
 
     await hot.submit(SAMPLE_OTHER_MODULE);
@@ -182,6 +187,7 @@ describe('执行前重新识别多个文件', () => {
   it('项目配置都没变时直接带着全部文件执行，不多探测一次', async () => {
     const hot = useHotRun();
     await hot.submit(`${SAMPLE}\n${SAMPLE_2}`);
+    await hot.selectAll();
     const probesBefore = ctx.host().probe.mock.calls.length;
 
     await hot.start();

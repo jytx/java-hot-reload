@@ -120,6 +120,7 @@ describe('刷新', () => {
     await hot.submit(SAMPLE);
     await hot.refreshFile(SAMPLE);
     expect(hot.files.value[0]?.className).toBe('com.other.pkg.SaleOrderService');
+    await hot.selectAll();
 
     // 执行前会重新识别一次（syncTarget）：类全名要保持住
     await hot.start();

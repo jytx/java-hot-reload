@@ -10,6 +10,7 @@ import { useConfig } from '../../src/composables/useConfig';
 import {
   installHotHost,
   makePrepareResult,
+  submitAndProbe,
   SAMPLE,
   SAMPLE_CLASS,
   type HotHostMock,
@@ -47,7 +48,7 @@ afterEach(() => {
 describe('代码差异', () => {
   it('走编译上传与取差异，弹出只读预览框；不替换任何 class，也不记台账', async () => {
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     await hot.previewDiff();
 
     expect(host.prepare).toHaveBeenCalledTimes(1);
@@ -64,7 +65,7 @@ describe('代码差异', () => {
 
   it('取完差异就收场：批次登记被清掉，不留在宿主里', async () => {
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     await hot.previewDiff();
 
     expect(host.discardRun).toHaveBeenCalledTimes(1);
@@ -73,7 +74,7 @@ describe('代码差异', () => {
 
   it('流水线停在「解析 Hash」完成，「热替换」没有开始', async () => {
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     await hot.previewDiff();
 
     expect(hot.stages.value.compile).toBe('done');
@@ -86,7 +87,7 @@ describe('代码差异', () => {
 
   it('关闭预览框后差异仍在页面上，可以再点一次「代码差异」重新取', async () => {
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     await hot.previewDiff();
 
     hot.closeDiffPreview();
@@ -100,7 +101,7 @@ describe('代码差异', () => {
 
   it('测试环境的服务器也取差异（预览不限于生产环境）', async () => {
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     await hot.previewDiff();
 
     const request = host.prepare.mock.calls[0]?.[0] as { previewNodes: { serverId: string }[] };
@@ -111,7 +112,7 @@ describe('代码差异', () => {
   it('取差异失败时按失败收场，不记台账，也不弹预览框', async () => {
     host.prepare.mockRejectedValue(new Error('上传失败'));
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     await hot.previewDiff();
 
     expect(host.execute).not.toHaveBeenCalled();
@@ -125,7 +126,7 @@ describe('代码差异', () => {
 
   it('没有勾选节点时按钮不可用，不进入 prepare', async () => {
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     for (const node of hot.nodes.value) node.selected = false;
 
     expect(hot.canPreview.value).toBe(false);

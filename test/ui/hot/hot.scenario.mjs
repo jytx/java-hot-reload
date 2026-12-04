@@ -20,6 +20,10 @@ export default [
 
   // 选文件：点「点击选择文件」
   { kind: 'click', selector: '.dropzone .btn' },
+  // 选完文件只列出绑定的服务器，不连接；勾选哪台才探测哪台
+  { kind: 'waitFor', selector: '.card.nodes .srv', state: 'visible' },
+  { kind: 'assert', selector: '.card.nodes .srv', text: '未探测' },
+  { kind: 'click', selector: '.card.nodes .srv input' },
   { kind: 'waitFor', selector: '.card.nodes .node', state: 'visible' },
   { kind: 'assert', selector: '.filename', text: 'SaleOrderService.java' },
   // 类全名在文件行里（产物那一行要编译完才有）

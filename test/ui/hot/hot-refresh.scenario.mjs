@@ -14,7 +14,9 @@ export default [
   { kind: 'open', query: { pick: JAVA_FILE } },
   { kind: 'waitFor', selector: '.dropzone', state: 'visible' },
   { kind: 'click', selector: '.dropzone .btn' },
-  // 等目标节点探测出来：探测期间「刷新」是禁用的
+  // 选完文件只列出服务器，勾选后才探测；探测期间「刷新」是禁用的
+  { kind: 'waitFor', selector: '.card.nodes .srv', state: 'visible' },
+  { kind: 'click', selector: '.card.nodes .srv input' },
   { kind: 'waitFor', selector: '.card.nodes .node', state: 'visible', timeoutMs: 10000 },
   { kind: 'waitFor', selector: '.file-row', state: 'visible' },
 

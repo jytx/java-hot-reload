@@ -7,6 +7,7 @@
 import { vi, type Mock } from 'vitest';
 import { useConfig } from '../../src/composables/useConfig';
 import { useProbe } from '../../src/composables/useProbe';
+import type { HotRunStore } from '../../src/composables/useHotRun';
 import { makeModule, makeProject, makeServer } from '../helpers';
 import type { ServerConfig, ProjectConfig } from '../../src/types/config';
 import type { HostApi } from '../../src/types/host';
@@ -90,6 +91,19 @@ export const makeExecuteResult = (
     };
   });
   return { nodes, cancelled: false };
+};
+
+/**
+ * 选完文件再勾选服务器并探测
+ *
+ * 现在的交互是：选文件只列出模块绑定的服务器，不连服务器；用户勾选哪台才探测哪台。
+ * 大多数用例要的是「有节点可用」，所以这里把这两步合起来做。
+ * @param hot - 热更新页的状态与动作
+ * @param paths - 要选的文件路径（多个每行一个）
+ */
+export const submitAndProbe = async (hot: HotRunStore, paths: string): Promise<void> => {
+  await hot.submit(paths);
+  await hot.selectAll();
 };
 
 /** 装好的假宿主 */

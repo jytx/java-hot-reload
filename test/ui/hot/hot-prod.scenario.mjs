@@ -14,6 +14,9 @@ export default [
   { kind: 'open', query: { pick: JAVA_FILE, prod: '1' } },
   { kind: 'waitFor', selector: '.dropzone', state: 'visible' },
   { kind: 'click', selector: '.dropzone .btn' },
+  // 选完文件只列出服务器，勾选后才探测；生产那台也要勾上
+  { kind: 'waitFor', selector: '.card.nodes .srv', state: 'visible' },
+  { kind: 'click', selector: '[data-action="select-all"]' },
   { kind: 'waitFor', selector: '.card.nodes .node', state: 'visible' },
 
   // 开了提交前对比的服务器要有醒目标记
