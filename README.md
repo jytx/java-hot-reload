@@ -19,7 +19,7 @@ ZTools 插件：把「改几个 Java 文件 → 热更新到内网多台服务�
 - **编译方式（精确编译 / mvn）**：默认用 `javac` 精确编译要热更新的那几个 `.java` —— `mvn compile` 是模块级的，几千个源文件的模块即便只做增量也要 30 秒以上（实测 link-base 模块 2275 个源文件，增量 35 秒），而 `javac` 只要几秒；产物与 `mvn` 编出来的字节码一致（内部类一并产出）。模块的依赖 classpath 由 `mvn dependency:build-classpath` 一次性生成并缓存（按 pom 的修改时间失效），之后编译不再碰 `mvn`。`javac` 编译不了时自动回退 `mvn` 编译整个模块，日志里会说明；项目里也可手动固定成 `mvn` 方式。编码、`-parameters`、调试信息（`-g`）这几项跟着模块 `pom.xml` 里 `maven-compiler-plugin` 的配置走，没配时用与 `mvn` 相同的默认值
 - **项目管理**：维护本地工程根目录、`mvn` 路径、`JAVA_HOME`、`mvn` 参数、编译方式及「模块目录 → 进程特征正则 → 部署服务器」绑定；支持「扫描模块」（自动发现根目录下最深两层含 `src/main/java` 的子目录）与逐行「测试匹配」（实跑探测验证正则，未命中时列出该机全部 Java 进程）
 - **Arthas 下载与推送安装**：拉取官方版本列表（原生下拉，外观与「镜像」完全一致；下拉末项可切到手动输入版本号），按 `aliyun → Maven Central → GitHub Releases` 顺序本机下载完整 zip 包（支持 HTTP 代理与 zip 完整性校验）并维护本地包库；一键推送安装到所选服务器的 `~/.arthas/lib/<版本>/arthas`，校验核心三个 jar，`bootJarPath` 不存在时自动补齐、已存在不覆盖（服务器配置里可开启「一并更新 boot jar」，用新包里的 boot jar 替换旧文件，替换前自动备份）；推送结束若发现 boot jar 与库不是同一个大版本，会明确提示热更新仍会失败；推送目标含生产服务器时先弹确认框
-- **热更新台账**：每次执行自动记录时间、项目 / 模块 / 类（一次热更多个文件时列出全部类）、替换的 class 文件、各节点 PID / Hash / 结果与耗时；默认「仅看未发布」筛选，支持标记已发布（保留原位且防双击误标）、单条或勾选批量复制、删除二次确认
+- **热更新台账**：每次执行自动记录时间、项目 / 模块 / 类（一次热更多个文件时列出全部类）、替换的 class 文件、各节点 PID / Hash / 结果与耗时；**开了「提交前对比」的服务器取到的差异也一并记进台账**（行级差异，变更块及其上下各 3 行），在记录里点「查看差异」即可展开看到这次改了哪几行，复制到剪贴板时也带得上；默认「仅看未发布」筛选，支持标记已发布（保留原位且防双击误标）、单条或勾选批量复制、删除二次确认
 
 ## 技术栈与架构
 
@@ -51,9 +51,9 @@ java-hot-reload/
 │       ├── local-files.js        # 文件存在性校验、模块扫描、插件数据目录
 │       └── desktop.js            # 剪贴板读取、系统文件管理器打开目录
 ├── src/
-│   ├── types/                    # config / probe / run / host / utools / electron 类型契约
-│   ├── core/                     # 纯函数：java-path / java-version / process-match / diff-view /
-│   │                             #   arthas-versions / ledger-format / validation / storage
+│   ├── types/                    # config / probe / run / diff / host / utools / electron 类型契约
+│   ├── core/                     # 纯函数：java/{path,source} / java-version / process-match / diff-view /
+│   │                             #   arthas-versions / validation / storage、ledger/（format / text / diff 台账规则）
 │   ├── services/                 # hot-client.ts（渲染层与 preload 的唯一边界）
 │   ├── composables/              # useConfig / useNav / useProbe / useToast / useHotRun* 及 hot/ 子模块
 │   ├── components/               # 五个页签（hot / ledger / servers / project / arthas）与 common/
@@ -123,6 +123,7 @@ pnpm install
 ### 台账
 
 - 每次进入执行并结束（含失败）都会自动记入「台账」页，包含时间、项目 / 模块 / 类全名（多个类用顿号连起来）、class 列表、各服务器 PID 与结果、总耗时；
+- **本次的代码差异也记进来**：开了「提交前对比」的服务器在替换前取过差异，那份差异（行级：变更块及其上下各 3 行上下文）会跟着这条记录一起落库 —— 台账里点「查看差异」展开就能看到这次改了哪几行，复制到剪贴板时也一并带上。只存差异行、不存整份反编译源码，台账要长期累积，全文存会很快把存储撑大；没开「提交前对比」的服务器取不到差异，记录里会写明原因；
 - 默认勾选「仅看未发布」，便于追踪尚未随正式发布上线的热更改动；点击「标记已发布」后记录暂留原位（防列表上移引发连点误标）；
 - 支持单条「复制」、勾选多条后点顶部「复制选中」，以及带二次确认的「删除」。
 

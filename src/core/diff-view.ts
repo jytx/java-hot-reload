@@ -11,12 +11,20 @@
 import { diffLines } from 'diff';
 import type { DiffSource } from '../types/run';
 
+/**
+ * 变更块上下各保留几行
+ *
+ * 热更新页的确认框、「代码差异」预览框与台账记差异都用这个口径：
+ * 只看变更块前后几行就够判断改动，完整源码在界面上反而把重点淹掉。
+ */
+export const DIFF_CONTEXT_LINES = 3;
+
 /** 差异视图里的一行：要么是一行源码，要么是「省略若干行未变更」的提示 */
 export type DiffRow =
   | {
       readonly kind: 'line';
       /** 行号：上下文行与新增行取新版本行号，删除行取旧版本行号 */
-      readonly lineNumber: number | null;
+      readonly lineNumber: number;
       readonly text: string;
       readonly change: 'context' | 'add' | 'del';
     }
@@ -245,4 +253,15 @@ export const totalDiffStatsOf = (sections: readonly ClassDiffSection[]): DiffSta
     }
   }
   return { added, removed };
+};
+
+/**
+ * 差异行的前缀符号：新增 +、删除 -、上下文留空
+ * @param change - 行类型
+ * @returns 符号
+ */
+export const diffSignOf = (change: 'context' | 'add' | 'del'): string => {
+  if (change === 'add') return '+';
+  if (change === 'del') return '-';
+  return ' ';
 };

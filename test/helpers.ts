@@ -130,6 +130,7 @@ export const makeLedgerRecord = (overrides: Partial<LedgerRecord>): LedgerRecord
   nodes: [makeNodeResult({})],
   durationMs: 38000,
   released: false,
+  diffs: [],
   ...overrides,
 });
 

@@ -8,7 +8,7 @@
  * 一次热更多个文件时按类分节，每节有自己的服务器合并与失败说明；只有一个类时不显示类名小节标题。
  */
 import { computed } from 'vue';
-import { groupDiffsByClass, groupLabelOf, type ClassDiffSection } from '../../core/diff-view';
+import { diffSignOf, groupDiffsByClass, groupLabelOf, type ClassDiffSection } from '../../core/diff-view';
 import type { DiffSource } from '../../types/run';
 
 /** 组件的属性 */
@@ -26,17 +26,6 @@ const sections = computed<ClassDiffSection[]>(() => groupDiffsByClass(props.diff
 
 /** 一次热更多个类时每个分节要显示类名，只有一个类时由确认框的标题说明 */
 const showClassNames = computed(() => sections.value.length > 1);
-
-/**
- * 差异行的前缀符号
- * @param change - 行类型
- * @returns 符号
- */
-const signOf = (change: 'context' | 'add' | 'del'): string => {
-  if (change === 'add') return '+';
-  if (change === 'del') return '-';
-  return ' ';
-};
 </script>
 
 <template>
@@ -62,7 +51,7 @@ const signOf = (change: 'context' | 'add' | 'del'): string => {
             <span class="diff-ln" :title="row.change === 'del' ? '旧版本行号' : '新版本行号'">
               {{ row.change === 'del' ? '旧' : '新' }}{{ row.lineNumber }}
             </span>
-            <span>{{ signOf(row.change) }} {{ row.text }}</span>
+            <span>{{ diffSignOf(row.change) }} {{ row.text }}</span>
           </div>
         </template>
       </div>

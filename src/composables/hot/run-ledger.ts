@@ -11,6 +11,8 @@ import { generateId } from '../../types/config';
 import { useConfig } from '../useConfig';
 import type { HotState } from '../../components/hot/hot-rules';
 import type { LogPusher } from '../useHotRun.events';
+import { DIFF_CONTEXT_LINES } from '../../core/diff-view';
+import { buildLedgerDiffs } from '../../core/ledger/diff';
 
 /** 写台账的函数：返回有没有真的写进去 */
 export type LedgerWriter = (nodeResults: readonly NodeResult[], durationMs: number) => boolean;
@@ -42,6 +44,9 @@ export const createLedgerWriter = (state: HotState, pushLog: LogPusher): LedgerW
     nodes: [...nodeResults],
     durationMs,
     released: false,
+    // 本次热更的代码差异（行级）：开了「提交前对比」的服务器在替换前取了差异，
+    // 这里一并记下来，事后在台账里能看出「这次到底改了什么」
+    diffs: buildLedgerDiffs(state.diffs.value, DIFF_CONTEXT_LINES),
   };
   const config = useConfig();
   try {

@@ -4,6 +4,7 @@
  * 类型声明部分是接口契约（实施约定 §3），并行开发期间冻结；需要时只做追加式的小改动。
  */
 import type { NodeResult } from './run';
+import type { LedgerDiff } from './diff';
 
 export type AuthType = 'password' | 'privateKey';
 
@@ -114,6 +115,14 @@ export interface LedgerRecord {
   nodes: NodeResult[];
   durationMs: number;
   released: boolean;
+  /**
+   * 本次热更的代码差异（行级）。
+   *
+   * 只有开了「提交前对比」的服务器才会有：那些服务器在替换前先取了差异，
+   * 这里把差异一并记下来，事后在台账里能看出「这次到底改了什么」。
+   * 老记录没有这一项，读出来是空数组。
+   */
+  diffs: LedgerDiff[];
 }
 
 // ===== 以上为契约声明；以下为骨架追加的工厂函数，给「新增」表单与落库解析提供同一份显式默认值 =====

@@ -11,6 +11,7 @@
  */
 import type { ServerConfig, ProjectConfig, ModuleBinding, LedgerRecord, AuthType, CompileMode } from '../types/config';
 import { SERVER_DEFAULTS, DEFAULT_MVN_ARGS } from '../types/config';
+import type { LedgerDiff, LedgerDiffLine } from '../types/diff';
 import type { NodeResult, TargetProcess, RunStatus } from '../types/run';
 
 /** dbStorage 存储 key */
@@ -164,6 +165,37 @@ const parseNodeResult = (raw: unknown): NodeResult | null => {
   };
 };
 
+/** 差异行的类型：上下文行、新增行、删除行 */
+const DIFF_LINE_CHANGES: readonly LedgerDiffLine['change'][] = ['context', 'add', 'del'];
+
+const parseLedgerDiffLine = (raw: unknown): LedgerDiffLine | null => {
+  const record = asRecord(raw);
+  if (record === null) return null;
+  return {
+    // 认不出来的行类型按上下文行处理：显示成一行原文总比丢掉强
+    change: asEnum<LedgerDiffLine['change']>(record.change, DIFF_LINE_CHANGES, 'context'),
+    lineNumber: asInt(record.lineNumber, 0, Number.MAX_SAFE_INTEGER, 0),
+    text: asString(record.text, ''),
+  };
+};
+
+const parseLedgerDiff = (raw: unknown): LedgerDiff | null => {
+  const record = asRecord(raw);
+  if (record === null) return null;
+  const serverId = asId(record.serverId);
+  const className = asString(record.className, '');
+  // 没有服务器 id 或类名的差异条目没法归类，丢掉
+  if (serverId === null || className === '') return null;
+  return {
+    className,
+    serverId,
+    serverName: asString(record.serverName, serverId),
+    pid: asInt(record.pid, 1, Number.MAX_SAFE_INTEGER, 0),
+    error: asStringOrNull(record.error),
+    lines: parseList(record.lines, parseLedgerDiffLine),
+  };
+};
+
 const parseLedgerRecord = (raw: unknown): LedgerRecord | null => {
   const item = withId(raw);
   if (item === null) return null;
@@ -181,6 +213,8 @@ const parseLedgerRecord = (raw: unknown): LedgerRecord | null => {
     nodes: parseList(record.nodes, parseNodeResult),
     durationMs: asNonNegative(record.durationMs, 0),
     released: asBool(record.released, false),
+    // 旧记录没有差异这一项：空数组，界面上显示「没有记录差异」
+    diffs: parseList(record.diffs, parseLedgerDiff),
   };
 };
 

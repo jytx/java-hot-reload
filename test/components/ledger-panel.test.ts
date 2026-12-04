@@ -10,6 +10,7 @@ import { useConfig } from '../../src/composables/useConfig';
 import { useToast } from '../../src/composables/useToast';
 import { STORAGE_KEYS } from '../../src/core/storage';
 import type { LedgerRecord } from '../../src/types/config';
+import { makeLedgerRecord } from '../helpers';
 import { installHost, makeRecords, type HostMock } from './ledger-test-helpers';
 
 describe('台账页', () => {
@@ -58,6 +59,44 @@ describe('台账页', () => {
     expect(newest.text()).toContain('31012 成功');
     expect(newest.text()).toContain('成功 1/1（100%）');
     expect(newest.text()).toContain('38 秒');
+    wrapper.unmount();
+  });
+
+  it('记了差异的记录可以展开查看改动；没记差异的写明原因', async () => {
+    const diffed = makeLedgerRecord({
+      id: 'r-diff',
+      at: 4000,
+      classNames: ['com.example.Diffed'],
+      diffs: [
+        {
+          className: 'com.example.Diffed',
+          serverId: 's1',
+          serverName: '192.168.1.101',
+          pid: 31012,
+          error: null,
+          lines: [
+            { change: 'del', lineNumber: 11, text: 'return price;' },
+            { change: 'add', lineNumber: 11, text: 'return price * 2;' },
+          ],
+        },
+      ],
+    });
+    const plain = makeLedgerRecord({ id: 'r-plain', at: 3000, classNames: ['com.example.Plain'] });
+    host = installHost([diffed, plain]);
+    useConfig().reload();
+    const wrapper = mountPanel();
+    const rows = wrapper.findAll('.rec');
+    const diffedRow = rows[0];
+    // 差异默认收起：台账一屏要放得下多条记录
+    expect(diffedRow.find('.ledger-diff').exists()).toBe(false);
+    expect(diffedRow.text()).toContain('查看差异');
+    await diffedRow.find('[data-action="toggle-diff"]').trigger('click');
+    const diff = diffedRow.find('.ledger-diff');
+    expect(diff.exists()).toBe(true);
+    expect(diff.text()).toContain('com.example.Diffed');
+    expect(diff.text()).toContain('return price * 2;');
+    // 没记差异的记录说明白为什么没有
+    expect(rows[1].text()).toContain('未记录差异');
     wrapper.unmount();
   });
 

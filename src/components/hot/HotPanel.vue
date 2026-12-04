@@ -16,6 +16,7 @@ import { useToast } from '../../composables/useToast';
 import { useHotRun } from '../../composables/useHotRun';
 import { copyText } from '../../services/hot-client';
 import { javaVersionOfClassMajor } from '../../core/java-version';
+import { DIFF_CONTEXT_LINES } from '../../core/diff-view';
 import { createClickGuard, DOUBLE_CLICK_MS } from '../common/click-guard';
 import DiffConfirm from './dialogs/DiffConfirm.vue';
 import DiffPreviewDialog from './dialogs/DiffPreviewDialog.vue';
@@ -28,9 +29,6 @@ const hot = useHotRun();
 const config = useConfig();
 const nav = useNav();
 const toast = useToast();
-
-/** 变更块上下各保留几行（布局图里的规则） */
-const CONTEXT_LINES = 3;
 
 /** 主按钮在点击守卫里的键 */
 const PRIMARY_KEY = 'hot-primary';
@@ -214,7 +212,7 @@ onMounted(() => {
       :node-count="confirmNodeCount"
       :compare-server-names="confirmCompareServerNames"
       :diffs="hot.diffs.value"
-      :context-lines="CONTEXT_LINES"
+      :context-lines="DIFF_CONTEXT_LINES"
       @confirm="hot.confirmExecute()"
       @cancel="hot.cancelConfirm()"
     />
@@ -227,7 +225,7 @@ onMounted(() => {
       :server-count="previewServerCount"
       :node-count="previewNodeCount"
       :diffs="hot.diffs.value"
-      :context-lines="CONTEXT_LINES"
+      :context-lines="DIFF_CONTEXT_LINES"
       @close="hot.closeDiffPreview()"
     />
 

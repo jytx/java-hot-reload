@@ -1,5 +1,5 @@
 /**
- * @file ledger-format 的单测：时间 / 耗时 / 数量文案、节点结果汇总与成功率、排序筛选、复制文本
+ * @file 台账格式化规则（src/core/ledger/format.ts）的单测：时间 / 耗时 / 节点状态与成功率 / 排序筛选
  *
  * 时间相关的断言固定时区（TZ=Asia/Shanghai）后用绝对时间戳比对，
  * 免得在不同机器上跑出不同的期望值。
@@ -8,20 +8,17 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   countNodeStatuses,
   filterRecords,
-  formatDeleteConfirm,
   formatDuration,
   formatFullTime,
-  formatRecordText,
   formatRecordTime,
   formatSuccess,
-  formatUnreleasedList,
   isAbortedRun,
   nodeStatusText,
   nodeStatusTone,
   sortRecordsByTimeDesc,
   successRate,
-} from '../../src/core/ledger-format';
-import { makeLedgerRecord, makeNodeResult, makeTargetProcess } from '../helpers';
+} from '../../../src/core/ledger/format';
+import { makeLedgerRecord, makeNodeResult, makeTargetProcess } from '../../helpers';
 
 /** 2026-12-02 10:21:03（东八区）对应的毫秒时间戳 */
 const AT = Date.UTC(2026, 11, 2, 2, 21, 3);
@@ -197,89 +194,5 @@ describe('排序与筛选', () => {
     ]);
     // 不筛选时保留名单不起作用
     expect(filterRecords(records, false, ['released'])).toHaveLength(3);
-  });
-});
-
-describe('复制到剪贴板的文本', () => {
-  it('单条记录的可读文本含时间、项目、类、产物、耗时、节点与成功率', () => {
-    const text = formatRecordText(makeMixedRecord());
-    expect(text).toContain('热更新记录 2026-12-02 10:21:03');
-    expect(text).toContain('项目：DemoProject / demo-order');
-    expect(text).toContain('类：com.example.demo.order.service.SaleOrderService');
-    expect(text).toContain('产物：SaleOrderService.class、SaleOrderService$1.class（共 2 个）');
-    expect(text).toContain('耗时：38 秒');
-    expect(text).toContain('节点：');
-    expect(text).toContain('192.168.1.101 / PID 31012 成功（classLoaderHash 18b4aac2）');
-    expect(text).toContain('192.168.1.102 / PID 8902 失败：retransform error! attempted to add a method');
-    expect(text).toContain('192.168.1.102 / PID 8933 未执行');
-    expect(text).toContain('成功率：成功 3/5（60%）');
-    expect(text).toContain('状态：未发布');
-    // 成功节点的 Arthas 原始输出不写进清单
-    expect(text).not.toContain('retransform success, size: 3, classes:');
-  });
-
-  it('没有产物、没有节点时各有说明', () => {
-    const empty = makeLedgerRecord({ classFiles: [], nodes: [] });
-    const text = formatRecordText(empty);
-    expect(text).toContain('产物：（无产物记录）');
-    expect(text).toContain('（没有节点记录）');
-    expect(text).toContain('成功率：无节点');
-  });
-
-  it('被中止的运行在文本里写明', () => {
-    const aborted = makeLedgerRecord({
-      nodes: [
-        makeNodeResult({ process: makeTargetProcess({ serverId: 's1', serverName: '192.168.1.101', pid: 31012 }) }),
-        makeNodeResult({
-          process: makeTargetProcess({ serverId: 's2', serverName: '192.168.1.102', pid: 8902 }),
-          status: 'skipped',
-          classLoaderHash: null,
-          message: '',
-        }),
-      ],
-    });
-    expect(formatRecordText(aborted)).toContain('本次运行：被中止（未执行完）');
-  });
-
-  it('已发布的记录在文本里标为已发布', () => {
-    const text = formatRecordText(makeLedgerRecord({ released: true }));
-    expect(text).toContain('状态：已发布');
-  });
-
-  it('未发布清单：新的在前，已发布的不在其中', () => {
-    const records = [
-      makeLedgerRecord({ id: 'a', at: AT_OLDER, classNames: ['com.example.A'] }),
-      makeLedgerRecord({ id: 'b', at: AT, classNames: ['com.example.B'] }),
-      makeLedgerRecord({ id: 'c', at: AT, classNames: ['com.example.C'], released: true }),
-    ];
-    const text = formatUnreleasedList(records);
-    expect(text.split('\n')[0]).toBe('未发布热更新清单（共 2 条）');
-    expect(text).toContain('com.example.A');
-    expect(text).toContain('com.example.B');
-    expect(text).not.toContain('com.example.C');
-    // 新的在前：A 在 B 之后
-    expect(text.indexOf('com.example.B')).toBeLessThan(text.indexOf('com.example.A'));
-  });
-
-  it('没有未发布记录时给出说明', () => {
-    const text = formatUnreleasedList([makeLedgerRecord({ released: true })]);
-    expect(text).toBe('未发布热更新清单（共 0 条）\n（没有未发布的热更新记录）');
-  });
-});
-
-describe('删除记录的确认文案', () => {
-  it('带上时间、项目与模块、类与涉及的服务器，同一个类多次热更也能分辨', () => {
-    const message = formatDeleteConfirm(makeMixedRecord());
-    expect(message).toContain('12-02 10:21');
-    expect(message).toContain('DemoProject / demo-order');
-    expect(message).toContain('com.example.demo.order.service.SaleOrderService');
-    expect(message).toContain('192.168.1.101');
-    expect(message).toContain('192.168.1.102');
-    expect(message).toContain('删除后无法恢复');
-  });
-
-  it('没有节点记录时说明白', () => {
-    const message = formatDeleteConfirm(makeLedgerRecord({ nodes: [] }));
-    expect(message).toContain('没有节点记录');
   });
 });

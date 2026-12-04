@@ -24,6 +24,18 @@ export default [
   { kind: 'assert', selector: '.rec', text: '8933 未执行' },
   { kind: 'shot', file: '01-默认只看未发布.png' },
 
+  // 第 1 条记了差异（预置数据里给它加了 SaleOrderService 的改动）：
+  // 差异默认收起，点「查看差异」才展开；第 2 条没记差异，写明了原因
+  { kind: 'assert', selector: '.rec:nth-child(1)', text: '查看差异' },
+  { kind: 'assert', selector: '.rec:nth-child(2)', text: '未记录差异' },
+  { kind: 'click', selector: '.rec:nth-child(1) [data-action="toggle-diff"]' },
+  { kind: 'waitFor', selector: '.rec:nth-child(1) .ledger-diff', state: 'visible' },
+  { kind: 'assert', selector: '.rec:nth-child(1) .ledger-diff', text: 'com.example.demo.order.service.SaleOrderService' },
+  { kind: 'assert', selector: '.rec:nth-child(1) .ledger-diff', text: 'return basePrice * discount;' },
+  { kind: 'shot', file: '01b-展开差异.png' },
+  { kind: 'click', selector: '.rec:nth-child(1) [data-action="toggle-diff"]' },
+  { kind: 'waitFor', selector: '.rec:nth-child(1) .ledger-diff', state: 'hidden' },
+
   // 连点两次「标记已发布」：第一次标记后这一行不消失，第二下仍落在同一条记录上。
   // 这一下是双击的后半下，被点击守卫忽略：既不会把上移后的下一条也标成已发布，
   // 也不会把刚标好的这一条改回未发布
