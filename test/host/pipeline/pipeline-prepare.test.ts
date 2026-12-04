@@ -166,7 +166,7 @@ describe('prepare', () => {
     fakeSsh.respond = makeResponder({ ...DEFAULT_OPTIONS, dumpFails: true });
     const result = await prepare(
       makeRequest(root, {
-        servers: [makeServer({ id: 's1', env: 'prod' })],
+        servers: [makeServer({ id: 's1', env: '生产' })],
         previewNodes: [makeTarget({ serverId: 's1' })],
       }),
     );
@@ -181,7 +181,7 @@ describe('prepare', () => {
     fakeSsh.respond = makeResponder(DEFAULT_OPTIONS);
     const result = await prepare(
       makeRequest(root, {
-        servers: [makeServer({ id: 's1', env: 'prod' })],
+        servers: [makeServer({ id: 's1', env: '生产' })],
         previewNodes: [makeTarget({ serverId: 's1' })],
       }),
     );
@@ -198,7 +198,7 @@ describe('prepare', () => {
     fakeSsh.respond = makeResponder(DEFAULT_OPTIONS);
     const result = await prepare(
       makeRequest(root, {
-        servers: [makeServer({ id: 's1', env: 'prod' })],
+        servers: [makeServer({ id: 's1', env: '生产' })],
         previewNodes: [makeTarget({ serverId: 's1', pid: 1 }), makeTarget({ serverId: 's1', pid: 2 })],
       }),
     );
@@ -211,7 +211,7 @@ describe('prepare', () => {
     fakeSsh.respond = makeResponder(DEFAULT_OPTIONS);
     await prepare(
       makeRequest(root, {
-        servers: [makeServer({ id: 's1', env: 'prod' })],
+        servers: [makeServer({ id: 's1', env: '生产' })],
         previewNodes: [makeTarget({ serverId: 's1' })],
       }),
     );
@@ -230,7 +230,7 @@ describe('prepare', () => {
     await expect(
       prepare(
         makeRequest(root, {
-          servers: [makeServer({ id: 's1', env: 'prod' })],
+          servers: [makeServer({ id: 's1', env: '生产' })],
           previewNodes: [makeTarget({ serverId: 's1' })],
         }),
       ),

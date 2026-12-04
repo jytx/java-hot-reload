@@ -46,9 +46,16 @@ beforeEach(() => {
   mock.storage.set(
     STORAGE_KEYS.servers,
     JSON.stringify([
-      makeServer({ id: 's1', name: '192.168.1.101', host: '192.168.1.101', env: 'test' }),
-      makeServer({ id: 's2', name: '192.168.1.103', host: '192.168.1.103', env: 'prod', authType: 'privateKey' }),
-      makeServer({ id: 's3', name: '192.168.1.104', host: '192.168.1.104', env: 'prod', authType: 'privateKey' }),
+      makeServer({ id: 's1', name: '192.168.1.101', host: '192.168.1.101', env: '测试' }),
+      makeServer({ id: 's2', name: '192.168.1.103', host: '192.168.1.103', env: '生产', authType: 'privateKey' }),
+      makeServer({
+        id: 's3',
+        name: '192.168.1.104',
+        host: '192.168.1.104',
+        env: '生产',
+        authType: 'privateKey',
+        compareBeforeApply: true,
+      }),
     ]),
   );
   mock.storage.set(
@@ -85,23 +92,23 @@ describe('卡片列表', () => {
     const first = cards[0];
     expect(first.find('.card-name').text()).toBe('192.168.1.101');
     expect(first.find('.card-head code').text()).toBe('root@192.168.1.101:22');
-    expect(first.findAll('.card-head .badge').map((item) => item.text())).toEqual(['测试环境', '密码']);
+    expect(first.findAll('.card-head .badge').map((item) => item.text())).toEqual(['测试', '密码']);
     expect(first.text()).toContain('DemoProject：demo-order');
 
     const second = cards[1];
-    expect(second.findAll('.card-head .badge').map((item) => item.text())).toEqual(['生产环境', '私钥']);
+    expect(second.findAll('.card-head .badge').map((item) => item.text())).toEqual(['生产', '私钥']);
     // 这台服务器没有绑定任何模块
     expect(second.text()).toContain('未绑定任何模块');
     wrapper.unmount();
   });
 
-  it('生产环境的提醒只在这台机器真绑了模块时说', () => {
+  it('开了提交前对比的提醒只在这台机器真绑了模块时说', () => {
     const wrapper = mountPanel();
 
-    // s3 是生产环境且绑了 demo-order：有提醒
-    expect(wrapper.findAll('.srv-card')[2].text()).toContain('部署了生产节点，热更新前会再弹一次确认');
-    // s2 虽是生产环境但没绑任何模块：不会有生产节点，不该显示这条提醒
-    expect(wrapper.findAll('.srv-card')[1].text()).not.toContain('部署了生产节点');
+    // s3 开了提交前对比且绑了 demo-order：有提醒
+    expect(wrapper.findAll('.srv-card')[2].text()).toContain('部署了节点，热更新前会再弹一次确认');
+    // s2 没绑任何模块：不会有节点，不该显示这条提醒
+    expect(wrapper.findAll('.srv-card')[1].text()).not.toContain('部署了节点');
     wrapper.unmount();
   });
 

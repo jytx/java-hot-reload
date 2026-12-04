@@ -17,10 +17,10 @@ import type { ExecuteResult, PrepareRequest, PrepareResult } from '../../../src/
 
 const ctx = useHotTestContext();
 
-/** 把服务器切成生产环境：prepare 之后会先弹确认框，再进入节点替换 */
+/** 开启提交前对比：prepare 之后会先弹确认框，再进入节点替换 */
 const useProdServer = (): void => {
   useConfig().saveServers([
-    makeServer({ id: 's1', name: '192.168.1.101', host: '192.168.1.101', username: 'root', env: 'prod' }),
+    makeServer({ id: 's1', name: '192.168.1.101', host: '192.168.1.101', username: 'root', env: '生产', compareBeforeApply: true }),
   ]);
 };
 
@@ -101,7 +101,7 @@ describe('中止落宿主最后一次检查之后', () => {
     expect(useConfig().ledger.value).toHaveLength(0);
   });
 
-  it('没点中止时生产环境仍然先弹确认框', async () => {
+  it('没点中止时仍然先弹确认框', async () => {
     useProdServer();
     const hot = useHotRun();
     await hot.submit(SAMPLE);

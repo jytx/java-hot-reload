@@ -154,7 +154,7 @@ const emptyText = computed((): string => {
             @change="emit('toggleServer', probe.serverId)"
           />
           <span class="ellipsis">{{ serverOf(probe.serverId)?.name ?? probe.serverId }}</span>
-          <span v-if="serverOf(probe.serverId)?.env === 'prod'" class="badge danger">生产环境</span>
+          <span v-if="serverOf(probe.serverId)?.env" class="badge">{{ serverOf(probe.serverId)?.env }}</span>
         </label>
         <span v-if="probe.status === 'error'" class="danger-text ellipsis">
           连接失败：{{ probe.error }}

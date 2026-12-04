@@ -9,7 +9,7 @@
  * （模块绑定、台账都靠 id 关联，没有 id 的条目无法被引用），保证落库脏数据不致崩溃。
  * 只有 load* / save* 接触 window.utools。
  */
-import type { ServerConfig, ProjectConfig, ModuleBinding, LedgerRecord, AuthType, ServerEnv, CompileMode } from '../types/config';
+import type { ServerConfig, ProjectConfig, ModuleBinding, LedgerRecord, AuthType, CompileMode } from '../types/config';
 import { SERVER_DEFAULTS, DEFAULT_MVN_ARGS } from '../types/config';
 import type { NodeResult, TargetProcess, RunStatus } from '../types/run';
 
@@ -22,7 +22,6 @@ export const STORAGE_KEYS = Object.freeze({
 });
 
 const AUTH_TYPES: readonly AuthType[] = ['password', 'privateKey'];
-const SERVER_ENVS: readonly ServerEnv[] = ['test', 'prod'];
 const COMPILE_MODES: readonly CompileMode[] = ['fast', 'maven'];
 const RUN_STATUSES: readonly RunStatus[] = ['pending', 'running', 'ok', 'failed', 'skipped'];
 
@@ -90,7 +89,12 @@ const parseServer = (raw: unknown): ServerConfig | null => {
     password: asString(record.password, SERVER_DEFAULTS.password),
     privateKeyPath: asString(record.privateKeyPath, SERVER_DEFAULTS.privateKeyPath),
     passphrase: asString(record.passphrase, SERVER_DEFAULTS.passphrase),
-    env: asEnum<ServerEnv>(record.env, SERVER_ENVS, SERVER_DEFAULTS.env),
+    env: asString(record.env, SERVER_DEFAULTS.env),
+    // 老配置没有这一项：环境是 prod 的服务器自动按「提交前对比」处理，行为与升级前一致
+    compareBeforeApply: asBool(
+      record.compareBeforeApply,
+      record.env === 'prod',
+    ),
     javaPath: asString(record.javaPath, SERVER_DEFAULTS.javaPath),
     bootJarPath: asString(record.bootJarPath, SERVER_DEFAULTS.bootJarPath),
     updateBootJar: asBool(record.updateBootJar, SERVER_DEFAULTS.updateBootJar),

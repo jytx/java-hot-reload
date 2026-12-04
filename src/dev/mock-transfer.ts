@@ -93,20 +93,22 @@ export const upload = async (
  * @param servers - 参与本次热更新的服务器
  * @returns 服务器 id → 出现序号
  */
-const prodServerOrderIn = (
-  previewNodes: readonly { serverId: string }[],
-  servers: readonly ServerConfig[],
-): Map<string, number> => {
-  const prodIds = new Set(servers.filter((server) => server.env === 'prod').map((server) => server.id));
-  const order = new Map<string, number>();
-  for (const node of previewNodes) {
-    if (prodIds.has(node.serverId) && !order.has(node.serverId)) order.set(node.serverId, order.size);
-  }
-  return order;
-};
+    const prodServerOrderIn = (
+      previewNodes: readonly { serverId: string }[],
+      servers: readonly ServerConfig[],
+    ): Map<string, number> => {
+      const compareIds = new Set(
+        servers.filter((server) => server.compareBeforeApply).map((server) => server.id),
+      );
+      const order = new Map<string, number>();
+      for (const node of previewNodes) {
+        if (compareIds.has(node.serverId) && !order.has(node.serverId)) order.set(node.serverId, order.size);
+      }
+      return order;
+    };
 
 /**
- * 模拟差异预览：每台生产服务器取第一个选中节点，对每个类各取一次差异，失败不阻断，记入该 DiffSource 的 error
+     * 模拟差异预览：每台开了提交前对比的服务器取第一个选中节点，对每个类各取一次差异，失败不阻断，记入该 DiffSource 的 error
  *
  * 口径按实施约定 §5.6：同一台生产服务器只取第一个选中节点。渲染层（热更新页）也必须按这个口径
  * 传 previewNodes——若把同一台服务器的多个节点都传进来，确认框会把同一台服务器重复展示多份差异，

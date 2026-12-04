@@ -20,9 +20,9 @@ import {
 } from '../../helpers';
 import type { ServerConfig } from '../../../src/types/config';
 
-/** 造一台以 root 登录的服务器 */
-const makeServerWith = (id: string, env: 'test' | 'prod'): ServerConfig =>
-  makeServer({ id, name: id, env, username: 'root' });
+/** 造一台以 root 登录的服务器：compareBeforeApply 决定它要不要先取差异 */
+const makeServerWith = (id: string, compareBeforeApply: boolean): ServerConfig =>
+  makeServer({ id, name: id, env: '测试', compareBeforeApply, username: 'root' });
 
 describe('targetJavaMajorOf', () => {
   it('取所选节点所在服务器的最小主版本号（class 要兼容所有目标 JVM）', () => {
@@ -54,7 +54,7 @@ describe('preflightReasonOf', () => {
     const probes = [
       makeProbe({ serverId: 's1', env: { ...makeProbe({}).env!, arthasVersions: [] } }),
     ];
-    const reason = preflightReasonOf([node], probes, [makeServerWith('s1', 'test')], null);
+    const reason = preflightReasonOf([node], probes, [makeServerWith('s1', false)], null);
     expect(reason).toContain('没有安装 Arthas');
     expect(reason).toContain('Arthas');
   });
@@ -73,7 +73,7 @@ describe('preflightReasonOf', () => {
     const reason = preflightReasonOf(
       [node],
       [makeProbe({ serverId: 's1' })],
-      [makeServerWith('s1', 'test')],
+      [makeServerWith('s1', false)],
       null,
     );
     expect(reason).toBeNull();
@@ -88,7 +88,7 @@ describe('preflightReasonOf', () => {
     const reason = preflightReasonOf(
       [node],
       [makeProbe({ serverId: 's1' })],
-      [makeServerWith('s1', 'test')],
+      [makeServerWith('s1', false)],
       project,
     );
     expect(reason).toContain('Java 17');
@@ -99,13 +99,13 @@ describe('preflightReasonOf', () => {
     const node = makeNode({ target: makeTargetProcess({ serverId: 's1' }) });
     const project = makeProject({ modules: [] });
     expect(
-      preflightReasonOf([node], [makeProbe({ serverId: 's1' })], [makeServerWith('s1', 'test')], project),
+      preflightReasonOf([node], [makeProbe({ serverId: 's1' })], [makeServerWith('s1', false)], project),
     ).toBeNull();
   });
 });
 
 describe('uniqueServersOf / previewNodesOf', () => {
-  const servers = [makeServerWith('s1', 'test'), makeServerWith('s2', 'prod'), makeServerWith('s3', 'prod')];
+  const servers = [makeServerWith('s1', false), makeServerWith('s2', true), makeServerWith('s3', true)];
 
   it('按勾选的节点去重取服务器', () => {
     const nodes = [
@@ -116,7 +116,7 @@ describe('uniqueServersOf / previewNodesOf', () => {
     expect(uniqueServersOf(nodes, servers).map((server) => server.id)).toEqual(['s1', 's2']);
   });
 
-  it('取差异的节点：每台生产服务器只取第一个选中节点', () => {
+  it('取差异的节点：每台开了提交前对比的服务器只取第一个选中节点', () => {
     const nodes = [
       makeNode({ target: makeTargetProcess({ serverId: 's1', pid: 1 }) }),
       makeNode({ target: makeTargetProcess({ serverId: 's2', pid: 2 }) }),
@@ -127,7 +127,7 @@ describe('uniqueServersOf / previewNodesOf', () => {
     expect(preview.map((node) => node.pid)).toEqual([2, 4]);
   });
 
-  it('没有生产服务器时不取差异', () => {
+  it('没有服务器开启提交前对比时不取差异', () => {
     const nodes = [makeNode({ target: makeTargetProcess({ serverId: 's1' }) })];
     expect(previewNodesOf(nodes, servers)).toEqual([]);
   });

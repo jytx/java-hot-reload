@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * @file 生产环境确认框：所选节点里有生产环境的服务器时，编译上传后弹这个框
+ * @file 热更新前的确认框：开了「提交前对比」的服务器，替换 class 之前先确认
  *
  * 与 common/ConfirmDialog 不是一回事：那个只做删除二次确认（纯文本），
  * 这个要放差异正文，所以自己写（实施约定 §2）。
@@ -25,9 +25,9 @@ export interface DiffConfirmProps {
   readonly serverCount: number;
   /** 参与本次热更新的节点数 */
   readonly nodeCount: number;
-  /** 生产环境服务器名 */
-  readonly prodServerNames: readonly string[];
-  /** 各生产服务器、各个类的差异源 */
+  /** 开了「提交前对比」的服务器名 */
+  readonly compareServerNames: readonly string[];
+  /** 各服务器、各个类的差异源 */
   readonly diffs: readonly DiffSource[];
   /** 变更块上下各保留几行 */
   readonly contextLines: number;
@@ -63,8 +63,8 @@ onUnmounted(() => {
 
 <template>
   <div class="mask" @click.self="emit('cancel')">
-    <div class="dialog" role="alertdialog" aria-modal="true" aria-label="确认热更新到生产环境">
-      <h3 class="dlg-title">确认热更新到生产环境</h3>
+    <div class="dialog" role="alertdialog" aria-modal="true" aria-label="确认热更新">
+      <h3 class="dlg-title">确认热更新</h3>
       <p class="dlg-text">
         <template v-if="multiClass">
           将把 {{ props.classNames.length }} 个类（共 {{ props.classCount }} 个 class）热更新到
@@ -73,7 +73,7 @@ onUnmounted(() => {
           将把 <code>{{ props.classNames[0] }}</code>（{{ props.classCount }} 个 class）热更新到
         </template>
         {{ props.serverCount }} 台服务器的 {{ props.nodeCount }} 个节点，其中
-        <b>{{ props.prodServerNames.join('、') }}</b> 为生产环境。
+        <b>{{ props.compareServerNames.join('、') }}</b> 开启了提交前对比。
       </p>
       <ul v-if="multiClass" class="dlg-classes" data-role="class-list">
         <li v-for="className in props.classNames" :key="className"><code>{{ className }}</code></li>
@@ -89,7 +89,7 @@ onUnmounted(() => {
         <DiffView :diffs="props.diffs" :context-lines="props.contextLines" />
       </div>
       <div class="between diff-foot">
-        <span class="faint">为取差异已连接各服务器的首个节点；测试环境服务器不经过此确认</span>
+        <span class="faint">为取差异已连接各服务器的首个节点；未开启提交前对比的服务器直接替换</span>
         <span class="btn-group">
           <button type="button" class="btn" @click="emit('cancel')">取消</button>
           <button type="button" class="btn primary" data-action="confirm" @click="emit('confirm')">确认执行</button>

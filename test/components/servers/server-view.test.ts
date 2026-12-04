@@ -23,9 +23,11 @@ describe('认证方式与环境徽标', () => {
     expect(authLabelOf('privateKey')).toBe('私钥');
   });
 
-  it('生产环境是红底徽标，测试环境是蓝底徽标', () => {
-    expect(envBadgeOf('prod')).toEqual({ text: '生产环境', tone: 'danger' });
-    expect(envBadgeOf('test')).toEqual({ text: '测试环境', tone: 'info' });
+  it('环境是自由填写的文本，原样显示；没填就不显示徽标', () => {
+    expect(envBadgeOf('生产')).toEqual({ text: '生产', tone: 'info' });
+    expect(envBadgeOf('灰度环境')).toEqual({ text: '灰度环境', tone: 'info' });
+    expect(envBadgeOf('')).toBeNull();
+    expect(envBadgeOf('  ')).toBeNull();
   });
 });
 

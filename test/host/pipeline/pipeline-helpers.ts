@@ -32,7 +32,8 @@ export interface ServerStub {
   password: string;
   privateKeyPath: string;
   passphrase: string;
-  env: 'test' | 'prod';
+  /** 环境标记（自由文本，preload 侧不读它，只当标签） */
+  env: string;
   javaPath: string;
   bootJarPath: string;
   arthasVersion: string;
@@ -66,7 +67,7 @@ export const makeServer = (overrides: Partial<ServerStub>): ServerStub => ({
   password: 'secret',
   privateKeyPath: '',
   passphrase: '',
-  env: 'test',
+  env: '测试',
   javaPath: 'java',
   bootJarPath: '/app/arthas/arthas-boot.jar',
   arthasVersion: '',

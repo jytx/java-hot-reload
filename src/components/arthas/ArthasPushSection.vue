@@ -101,7 +101,7 @@ const rows = computed<PushRow[]>(() =>
             />
             {{ row.plan.serverName }}
           </label>
-          <span v-if="row.plan.isProd" class="badge warn">生产环境</span>
+          <span v-if="row.plan.needsConfirm" class="badge warn">需确认</span>
           <span class="push-why">{{ row.plan.reason }}</span>
           <span v-if="row.badge" class="badge push-result" :class="row.badge.tone">{{ row.badge.text }}</span>
         </div>

@@ -6,7 +6,7 @@
  * 各服务器的进程、环境与台账在 mock-processes.ts。路径与命令行取自布局图的示意数据。
  * 这里的导出全是常量或工厂函数：含数组的数据每次调用都返回全新副本，调用方之间不共享引用。
  */
-import type { ServerConfig, ProjectConfig, ModuleBinding, ServerEnv } from '../types/config';
+import type { ServerConfig, ProjectConfig, ModuleBinding } from '../types/config';
 import { SERVER_DEFAULTS, DEFAULT_MVN_ARGS } from '../types/config';
 import type { LocalPackage } from '../types/host';
 // 差异样本用 ?raw 读入：骨架已把 discuss/java-hot-reload-samples/diff/ 复制到 test/fixtures，这里不重复维护一份源码
@@ -48,7 +48,12 @@ export const RETRANSFORM_ERROR =
 // ---- 服务器 ----
 
 /** 构造一台预置服务器：名称与主机地址相同，密码认证，密码为示意值 */
-const createServer = (id: string, host: string, env: ServerEnv, overrides: Partial<ServerConfig>): ServerConfig => ({
+const createServer = (
+  id: string,
+  host: string,
+  env: string,
+  overrides: Partial<ServerConfig>,
+): ServerConfig => ({
   ...SERVER_DEFAULTS,
   id,
   name: host,
@@ -58,19 +63,21 @@ const createServer = (id: string, host: string, env: ServerEnv, overrides: Parti
   ...overrides,
 });
 
-/** 三台预置服务器；生产服务器用私钥认证（对应布局图的「生产环境 / 私钥」） */
+/** 三台预置服务器；生产服务器用私钥认证（对应布局图的「生产环境 / 私钥」），并开着提交前对比 */
 export const createMockServers = (): ServerConfig[] => [
-  createServer(MOCK_SERVER_IDS.test1, '192.168.1.101', 'test', {}),
-  createServer(MOCK_SERVER_IDS.test2, '192.168.1.102', 'test', {}),
-  createServer(MOCK_SERVER_IDS.prod1, '192.168.1.103', 'prod', {
+  createServer(MOCK_SERVER_IDS.test1, '192.168.1.101', '测试', {}),
+  createServer(MOCK_SERVER_IDS.test2, '192.168.1.102', '测试', {}),
+  createServer(MOCK_SERVER_IDS.prod1, '192.168.1.103', '生产', {
     authType: 'privateKey',
     password: '',
     privateKeyPath: '/Users/dev/.ssh/id_rsa',
+    compareBeforeApply: true,
   }),
-  createServer(MOCK_SERVER_IDS.prod2, '192.168.1.104', 'prod', {
+  createServer(MOCK_SERVER_IDS.prod2, '192.168.1.104', '生产', {
     authType: 'privateKey',
     password: '',
     privateKeyPath: '/Users/dev/.ssh/id_rsa',
+    compareBeforeApply: true,
   }),
 ];
 

@@ -57,10 +57,15 @@ describe('安装', () => {
 
     const servers = loadServers();
     expect(servers.map((server) => [server.host, server.env])).toEqual([
-      ['192.168.1.101', 'test'],
-      ['192.168.1.102', 'test'],
-      ['192.168.1.103', 'prod'],
-      ['192.168.1.104', 'prod'],
+      ['192.168.1.101', '测试'],
+      ['192.168.1.102', '测试'],
+      ['192.168.1.103', '生产'],
+      ['192.168.1.104', '生产'],
+    ]);
+    // 生产的那两台开着提交前对比
+    expect(servers.filter((server) => server.compareBeforeApply).map((server) => server.host)).toEqual([
+      '192.168.1.103',
+      '192.168.1.104',
     ]);
     const projects = loadProjects();
     expect(projects.map((project) => project.name)).toEqual(['DemoProject']);

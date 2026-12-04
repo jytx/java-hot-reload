@@ -47,8 +47,8 @@ const probeTime = computed(() => (props.snapshot === null ? '' : formatClock(pro
 const moduleText = computed(() => deployedModuleTextOf(props.moduleLabels));
 /** 要用的版本这台机器上没有：给「安装」入口 */
 const showInstall = computed(() => needArthasInstall(props.snapshot?.env ?? null, props.server));
-/** 生产环境的提醒只在这台机器真的绑了模块时说：没绑模块就不会有生产节点 */
-const showProdNote = computed(() => props.server.env === 'prod' && props.moduleLabels.length > 0);
+/** 开了提交前对比的服务器：提醒热更新前会再弹一次确认（只在这台机器真绑了模块时说） */
+const showCompareNote = computed(() => props.server.compareBeforeApply && props.moduleLabels.length > 0);
 </script>
 
 <template>
@@ -56,7 +56,7 @@ const showProdNote = computed(() => props.server.env === 'prod' && props.moduleL
     <div class="card-head">
       <strong class="card-name">{{ props.server.name }}</strong>
       <code class="muted">{{ endpoint }}</code>
-      <span class="badge" :class="envBadge.tone">{{ envBadge.text }}</span>
+      <span v-if="envBadge !== null" class="badge" :class="envBadge.tone">{{ envBadge.text }}</span>
       <span class="badge">{{ authLabel }}</span>
       <span class="grow"></span>
       <button
@@ -98,8 +98,8 @@ const showProdNote = computed(() => props.server.env === 'prod' && props.moduleL
 
     <!-- 版本对不上：热更新会失败，写清楚原因 -->
     <p v-if="zones.arthas.warning" class="warn-note" data-role="arthas-warning">{{ zones.arthas.warning }}</p>
-    <!-- 生产环境的服务器：提醒热更新前会再弹一次确认（只在这台机器真绑了模块时说） -->
-    <p v-if="showProdNote" class="prod-note danger-text">部署了生产节点，热更新前会再弹一次确认</p>
+    <!-- 开了提交前对比的服务器：提醒热更新前会再弹一次确认（只在这台机器真绑了模块时说） -->
+    <p v-if="showCompareNote" class="prod-note danger-text">部署了节点，热更新前会再弹一次确认</p>
 
     <div class="card-foot">
       <span>上传目录 <code>{{ props.server.remoteWorkDir }}</code></span>

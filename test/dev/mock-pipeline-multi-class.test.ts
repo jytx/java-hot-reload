@@ -84,7 +84,7 @@ describe('prepare：多个类', () => {
   });
 
   it('差异预览：每台生产服务器的每个类各一条差异源，带上是哪个类', async () => {
-    const prod = makeServer({ id: MOCK_SERVER_IDS.prod1, name: '192.168.1.103', env: 'prod', authType: 'privateKey' });
+    const prod = makeServer({ id: MOCK_SERVER_IDS.prod1, name: '192.168.1.103', env: '生产', authType: 'privateKey', compareBeforeApply: true });
     const pipeline = createMockPipeline(DEFAULT_MOCK_OPTIONS);
 
     const result = await settleWith(pipeline.prepare(makeRequest([firstNodeOf(prod.id, prod.name)], [prod])), 400, 10);

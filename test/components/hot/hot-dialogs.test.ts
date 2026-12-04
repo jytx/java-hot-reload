@@ -16,7 +16,7 @@ import type { DiffSource } from '../../../src/types/run';
 
 const diffProps = {
   classNames: ['com.x.A'], classCount: 1, serverCount: 1, nodeCount: 1,
-  prodServerNames: ['192.168.1.101'], diffs: [], contextLines: 3,
+  compareServerNames: ['192.168.1.101'], diffs: [], contextLines: 3,
 };
 
 /** 一条成功的差异源 */
@@ -191,7 +191,7 @@ describe('DiffPreviewDialog（「代码差异」只读预览框）', () => {
 describe('HotPanel 生产确认路径', () => {
   it('确认框使用 start 快照，取消后主按钮恢复可用', async () => {
     useConfig().saveServers([
-      makeServer({ id: 's1', name: '192.168.1.101', host: '192.168.1.101', username: 'root', env: 'prod' }),
+      makeServer({ id: 's1', name: '192.168.1.101', host: '192.168.1.101', username: 'root', env: '生产', compareBeforeApply: true }),
     ]);
     const hot = useHotRun();
     panel = mount(HotPanel, { attachTo: document.body });
@@ -206,7 +206,7 @@ describe('HotPanel 生产确认路径', () => {
     await nextTick();
     expect(dialog.props('nodeCount')).toBe(2);
     expect(dialog.props('serverCount')).toBe(1);
-    expect(dialog.props('prodServerNames')).toEqual(['192.168.1.101']);
+    expect(dialog.props('compareServerNames')).toEqual(['192.168.1.101']);
 
     dialog.vm.$emit('cancel');
     await nextTick();

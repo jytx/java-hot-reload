@@ -12,7 +12,7 @@ import type { HotFile, HotNode, ServerProbe } from '../../../src/components/hot/
 const server: ServerConfig = {
   id: 's1', name: 's1', host: '127.0.0.1', port: 22, username: 'root', startText: '',
   authType: 'password',
-  password: '', privateKeyPath: '', passphrase: '', env: 'test', javaPath: 'java',
+      password: '', privateKeyPath: '', passphrase: '', env: '测试', compareBeforeApply: false, javaPath: 'java',
   bootJarPath: '/app/arthas-boot.jar', arthasVersion: '', remoteWorkDir: '/tmp/hotdeploy',
   updateBootJar: false,
 };

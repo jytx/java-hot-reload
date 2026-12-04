@@ -1,5 +1,5 @@
 /**
- * @file 热更新页状态机的测试（二）：拦截 → 编译上传 → 生产环境确认 → 逐节点替换 → 台账 → 重试
+ * @file 热更新页状态机的测试（二）：拦截 → 编译上传 → 提交前对比的确认 → 逐节点替换 → 台账 → 重试
  *
  * 选文件与识别部分在 use-hot-run.test.ts；假宿主与预置数据在 use-hot-run.fixture.ts。
  */
@@ -82,9 +82,9 @@ describe('执行', () => {
     expect(hot.phase.value).toBe('ready');
   });
 
-  it('含生产环境节点时先弹确认框，确认后才执行', async () => {
+  it('开了提交前对比的节点先弹确认框，确认后才执行', async () => {
     useConfig().saveServers([
-      makeServer({ id: 's1', name: '192.168.1.101', host: '192.168.1.101', username: 'root', env: 'prod' }),
+      makeServer({ id: 's1', name: '192.168.1.101', host: '192.168.1.101', username: 'root', env: '生产', compareBeforeApply: true }),
     ]);
     host.prepare.mockImplementation(async (req) => ({
       ...makePrepareResult(),
@@ -115,9 +115,9 @@ describe('执行', () => {
     expect(hot.result.value?.succeeded).toBe(2);
   });
 
-  it('生产环境确认框取消后不执行', async () => {
+  it('确认框取消后不执行', async () => {
     useConfig().saveServers([
-      makeServer({ id: 's1', name: '192.168.1.101', host: '192.168.1.101', username: 'root', env: 'prod' }),
+      makeServer({ id: 's1', name: '192.168.1.101', host: '192.168.1.101', username: 'root', env: '生产', compareBeforeApply: true }),
     ]);
     const hot = useHotRun();
     await hot.submit(SAMPLE);
@@ -243,9 +243,9 @@ describe('产物', () => {
     ]);
   });
 
-  it('生产环境确认框的快照里列出全部类', async () => {
+  it('确认框的快照里列出全部类', async () => {
     useConfig().saveServers([
-      makeServer({ id: 's1', name: '192.168.1.101', host: '192.168.1.101', username: 'root', env: 'prod' }),
+      makeServer({ id: 's1', name: '192.168.1.101', host: '192.168.1.101', username: 'root', env: '生产', compareBeforeApply: true }),
     ]);
     host.prepare.mockImplementation(async (req) => ({
       ...makePrepareResult(),

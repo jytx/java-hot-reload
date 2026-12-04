@@ -98,7 +98,10 @@ export const uniqueServersOf = (
 };
 
 /**
- * 需要取差异的节点：每台生产服务器的第一个选中节点（实施约定 §5.6）
+ * 需要取差异的节点：每台「开了提交前对比」的服务器的第一个选中节点
+ *
+ * 原来是「每台生产服务器的第一个选中节点」（按环境判断），现在由服务器配置里的
+ * `compareBeforeApply` 决定 —— 动这台机器之前要不要先看一眼差异、确认了再动手。
  * @param selected - 勾选的节点
  * @param servers - 全部服务器
  * @returns 取差异用的节点
@@ -107,13 +110,13 @@ export const previewNodesOf = (
   selected: readonly HotNode[],
   servers: readonly ServerConfig[],
 ): TargetProcess[] => {
-  const prodIds = new Set(
-    servers.filter((server) => server.env === 'prod').map((server) => server.id),
+  const compareIds = new Set(
+    servers.filter((server) => server.compareBeforeApply).map((server) => server.id),
   );
   const taken = new Set<string>();
   const result: TargetProcess[] = [];
   for (const node of selected) {
-    if (!prodIds.has(node.target.serverId)) continue;
+    if (!compareIds.has(node.target.serverId)) continue;
     if (taken.has(node.target.serverId)) continue;
     taken.add(node.target.serverId);
     result.push(node.target);
@@ -122,9 +125,9 @@ export const previewNodesOf = (
 };
 
 /**
- * 「代码差异」要取差异的节点：每台服务器的第一个选中节点，不限生产还是测试。
+ * 「代码差异」要取差异的节点：每台服务器的第一个选中节点，不限是否开了提交前对比。
  *
- * 与 previewNodesOf 的区别：那一个只取生产服务器（生产热更的确认框只看生产节点，约定 §5.6）；
+ * 与 previewNodesOf 的区别：那一个只取开了「提交前对比」的服务器（热更时的自动对比）；
  * 这一个取全部勾选的服务器 —— 「代码差异」是显式的预览动作，在测试服务器上看一眼
  * 「本地编译结果 vs 服务器上正在跑的版本」同样有用。
  * @param selected - 勾选的节点

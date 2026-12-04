@@ -108,7 +108,7 @@ describe('prepare：多个类的产物', () => {
     fakeSsh.respond = makeResponder({ ...DEFAULT_OPTIONS, hashByClass: { [CLASS_A]: HASH_A, [CLASS_B]: HASH_B } });
     const result = await prepare(
       makeRequest(root, [CLASS_A, CLASS_B], {
-        servers: [makeServer({ id: 's1', env: 'prod' })],
+        servers: [makeServer({ id: 's1', env: '生产' })],
         previewNodes: [makeTarget({ serverId: 's1' })],
       }),
     );
@@ -132,7 +132,7 @@ describe('prepare：多个类的产物', () => {
     fakeSsh.respond = makeResponder({ ...DEFAULT_OPTIONS, dumpFailsOn: [CLASS_B] });
     const result = await prepare(
       makeRequest(root, [CLASS_A, CLASS_B], {
-        servers: [makeServer({ id: 's1', env: 'prod' })],
+        servers: [makeServer({ id: 's1', env: '生产' })],
         previewNodes: [makeTarget({ serverId: 's1' })],
       }),
     );

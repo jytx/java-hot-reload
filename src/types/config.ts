@@ -6,7 +6,14 @@
 import type { NodeResult } from './run';
 
 export type AuthType = 'password' | 'privateKey';
-export type ServerEnv = 'test' | 'prod';
+
+/**
+ * 服务器的环境标记：自由文本（原来只有 test / prod 两个值）。
+ *
+ * 只作显示与区分用，比如「生产」「预发」；
+ * 原来「生产环境就要取差异、弹确认框」的判断已挪到 `compareBeforeApply`。
+ */
+export type ServerEnv = string;
 
 export interface ServerConfig {
   id: string;
@@ -31,6 +38,16 @@ export interface ServerConfig {
   privateKeyPath: string;
   passphrase: string;
   env: ServerEnv;
+  /**
+   * 提交前对比：动这台服务器之前先看一眼差异、确认了再动手。
+   *
+   * 热更新：开启的服务器会在替换 class 之前取一次差异（服务器当前运行版本 vs 本地编译结果），
+   * 弹出确认框，确认后才替换；关闭的服务器直接替换。
+   *
+   * 原来这个判断是看「环境 = 生产」：升级前的老配置里环境是 prod 的服务器，
+   * 会自动把这一项置为 true，行为与升级前一致。
+   */
+  compareBeforeApply: boolean;
   javaPath: string;             // 远端启动 arthas-boot 的 java
   bootJarPath: string;          // arthas-boot.jar 绝对路径
   /**
@@ -124,7 +141,8 @@ export const SERVER_DEFAULTS: ServerDefaults = {
   password: '',
   privateKeyPath: '~/.ssh/id_rsa',
   passphrase: '',
-  env: 'test',
+  env: '',
+  compareBeforeApply: false,
   javaPath: 'java',
   bootJarPath: '/app/arthas/arthas-boot.jar',
   updateBootJar: false,

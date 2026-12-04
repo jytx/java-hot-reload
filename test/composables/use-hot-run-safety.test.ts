@@ -41,10 +41,10 @@ const deferred = <T>(): { readonly promise: Promise<T>; readonly resolve: (value
   return { promise, resolve };
 };
 
-/** 把服务器切成生产环境 */
+/** 开启提交前对比：prepare 之后会先弹确认框，再进入节点替换 */
 const useProdServer = (): void => {
   useConfig().saveServers([
-    makeServer({ id: 's1', name: '192.168.1.101', host: '192.168.1.101', username: 'root', env: 'prod' }),
+    makeServer({ id: 's1', name: '192.168.1.101', host: '192.168.1.101', username: 'root', env: '生产', compareBeforeApply: true }),
   ]);
 };
 

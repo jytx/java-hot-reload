@@ -110,8 +110,8 @@ describe('prepare', () => {
   });
 
   it('diff-error：第 2 台生产服务器取差异失败，第 1 台返回样本源码', async () => {
-    const prodA = makeServer({ id: MOCK_SERVER_IDS.prod1, name: '192.168.1.103', env: 'prod', authType: 'privateKey' });
-    const prodB = makeServer({ id: MOCK_SERVER_IDS.prod2, name: '192.168.1.104', host: '192.168.1.104', env: 'prod' });
+    const prodA = makeServer({ id: MOCK_SERVER_IDS.prod1, name: '192.168.1.103', env: '生产', authType: 'privateKey', compareBeforeApply: true });
+    const prodB = makeServer({ id: MOCK_SERVER_IDS.prod2, name: '192.168.1.104', host: '192.168.1.104', env: '生产', compareBeforeApply: true });
     const previewNodes = [prodA, prodB].map((server) => toTargetProcess(server.id, server.name, processesOf(server.id)[0]));
     const pipeline = createMockPipeline({ ...DEFAULT_MOCK_OPTIONS, scenario: 'diff-error' });
 
@@ -128,7 +128,7 @@ describe('prepare', () => {
   });
 
   it('同一台生产服务器的多个节点只出一条差异（§5.6：每台服务器取第一个选中节点）', async () => {
-    const prod = makeServer({ id: MOCK_SERVER_IDS.prod1, name: '192.168.1.103', env: 'prod', authType: 'privateKey' });
+    const prod = makeServer({ id: MOCK_SERVER_IDS.prod1, name: '192.168.1.103', env: '生产', authType: 'privateKey', compareBeforeApply: true });
     // 同一台生产服务器的两个节点
     const nodeA = toTargetProcess(prod.id, prod.name, processesOf(prod.id)[0]);
     const nodeB = toTargetProcess(prod.id, prod.name, { ...processesOf(prod.id)[0], pid: 7002 });

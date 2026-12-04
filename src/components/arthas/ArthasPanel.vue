@@ -173,8 +173,8 @@ const startPush = (): void => {
     pushError.value = '至少勾选一台服务器';
     return;
   }
-  const prodCount = targets.filter((server) => server.env === 'prod').length;
-  if (prodCount > 0) {
+  const compareCount = targets.filter((server) => server.compareBeforeApply).length;
+  if (compareCount > 0) {
     pendingPush.value = [...targets];
     return;
   }
@@ -193,13 +193,13 @@ const cancelPush = (): void => {
   pendingPush.value = null;
 };
 
-/** 生产环境确认框的说明文字 */
+/** 推送前的确认框说明文字 */
 const pushConfirmMessage = computed<string>(() => {
   const targets = pendingPush.value ?? [];
-  const prod = targets.filter((server) => server.env === 'prod');
-  const names = prod.map((server) => server.name).join('、');
+  const compare = targets.filter((server) => server.compareBeforeApply);
+  const names = compare.map((server) => server.name).join('、');
   return `将把 Arthas ${selectedPackageVersion.value} 推送到 ${targets.length} 台服务器，` +
-    `其中生产环境 ${prod.length} 台（${names}）。` +
+    `其中 ${compare.length} 台开启了提交前对比（${names}）。` +
     '装的是登录用户家目录下的诊断用库，不影响正在运行的业务进程，服务器上已有的 boot jar 也不会被覆盖。确认继续？';
 });
 

@@ -36,7 +36,7 @@ const makePackage = (overrides: Partial<LocalPackage>): LocalPackage => ({
 const makeState = (overrides: Partial<ServerArthasState>): ServerArthasState => ({
   serverId: 'srv-101',
   serverName: '192.168.1.101',
-  env: 'test',
+  compareBeforeApply: false,
   installedVersions: [],
   bootJarMajorVersion: 3,
   bootJarExists: true,
@@ -283,10 +283,10 @@ describe('planPush', () => {
     expect(plans[0].reason).not.toContain('未安装');
   });
 
-  it('标记出生产环境的服务器', () => {
-    const plans = planPush([makeState({ env: 'prod' })], '3.7.3');
-    expect(plans[0].isProd).toBe(true);
-    expect(planPush([makeState({ env: 'test' })], '3.7.3')[0].isProd).toBe(false);
+  it('标记出需要先确认的服务器（开了提交前对比的）', () => {
+    const plans = planPush([makeState({ compareBeforeApply: true })], '3.7.3');
+    expect(plans[0].needsConfirm).toBe(true);
+    expect(planPush([makeState({ compareBeforeApply: false })], '3.7.3')[0].needsConfirm).toBe(false);
   });
 
   it('顺序与入参一致', () => {

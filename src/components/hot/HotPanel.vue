@@ -62,9 +62,10 @@ const confirmServerCount = computed(() => hot.confirmation.value?.servers.length
 const confirmNodeCount = computed(() => hot.confirmation.value?.targets.length ?? 0);
 const confirmClassNames = computed(() => hot.confirmation.value?.classNames ?? []);
 const confirmClassCount = computed(() => hot.confirmation.value?.classCount ?? 0);
-const confirmProdServerNames = computed(() =>
+/** 确认框里列出的「开了提交前对比」的服务器名 */
+const confirmCompareServerNames = computed(() =>
   (hot.confirmation.value?.servers ?? [])
-    .filter((server) => server.env === 'prod')
+    .filter((server) => server.compareBeforeApply)
     .map((server) => server.name),
 );
 
@@ -212,7 +213,7 @@ onMounted(() => {
       :class-count="confirmClassCount"
       :server-count="confirmServerCount"
       :node-count="confirmNodeCount"
-      :prod-server-names="confirmProdServerNames"
+      :compare-server-names="confirmCompareServerNames"
       :diffs="hot.diffs.value"
       :context-lines="CONTEXT_LINES"
       @confirm="hot.confirmExecute()"

@@ -90,7 +90,7 @@ describe('prepare 的前置拦截', () => {
       prepare(
         makeRequest(
           root,
-          [makeServer({ id: 's1', username: 'deploy', env: 'prod' })],
+          [makeServer({ id: 's1', username: 'deploy', env: '生产' })],
           [makeTarget({ serverId: 's1', user: 'app' })],
         ),
       ),

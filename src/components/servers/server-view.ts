@@ -23,12 +23,12 @@ export interface BadgeView {
 export const authLabelOf = (authType: AuthType): string => (authType === 'password' ? '密码' : '私钥');
 
 /**
- * 环境徽标：生产环境用红底（热更新前会再弹一次确认），测试环境用蓝底
- * @param env - 环境
- * @returns 徽标视图
+ * 环境徽标：环境是自由填写的文本（生产 / 测试 / 预发…），只作标记用
+ * @param env - 环境文本
+ * @returns 徽标视图；没填环境时为 null（不显示徽标）
  */
-export const envBadgeOf = (env: ServerEnv): BadgeView =>
-  env === 'prod' ? { text: '生产环境', tone: 'danger' } : { text: '测试环境', tone: 'info' };
+export const envBadgeOf = (env: ServerEnv): BadgeView | null =>
+  env.trim() === '' ? null : { text: env, tone: 'info' };
 
 /**
  * 连接地址：user@host:port

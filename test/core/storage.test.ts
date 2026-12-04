@@ -39,11 +39,27 @@ describe('parseServers', () => {
     expect(parsed).toHaveLength(1);
     expect(parsed[0].port).toBe(22);
     expect(parsed[0].authType).toBe('password');
-    expect(parsed[0].env).toBe('test');
+    expect(parsed[0].env).toBe('');
     expect(parsed[0].remoteWorkDir).toBe('/tmp/hotdeploy');
     expect(parseServers([{ ...makeServer({}), port: 99999 }])[0].port).toBe(22);
     expect(parseServers([{ ...makeServer({}), port: 0 }])[0].port).toBe(22);
     expect(parseServers([{ ...makeServer({}), port: 22.5 }])[0].port).toBe(22);
+  });
+
+  it('「提交前对比」开关：缺省是关的，类型不对也回退成关', () => {
+    expect(parseServers([{ ...makeServer({}) }])[0].compareBeforeApply).toBe(false);
+    expect(parseServers([{ ...makeServer({}), compareBeforeApply: 'yes' }])[0].compareBeforeApply).toBe(false);
+    expect(parseServers([{ ...makeServer({}), compareBeforeApply: true }])[0].compareBeforeApply).toBe(true);
+  });
+
+  it('升级前的配置（没有这一项、环境是 prod）自动按「提交前对比」处理，行为与升级前一致', () => {
+    const legacy = { ...makeServer({}), env: 'prod' };
+    delete (legacy as { compareBeforeApply?: boolean }).compareBeforeApply;
+    expect(parseServers([legacy])[0].compareBeforeApply).toBe(true);
+    // 环境不是 prod 的老配置不受影响
+    const legacyTest = { ...makeServer({}), env: 'test' };
+    delete (legacyTest as { compareBeforeApply?: boolean }).compareBeforeApply;
+    expect(parseServers([legacyTest])[0].compareBeforeApply).toBe(false);
   });
 
   it('null / 非对象条目被跳过', () => {
@@ -60,7 +76,7 @@ describe('parseServers', () => {
   it('完整合法数据原样往返', () => {
     const servers = [
       makeServer({}),
-      makeServer({ id: 'another', name: 'B', authType: 'privateKey', password: '', env: 'prod', arthasVersion: '3.7.3' }),
+      makeServer({ id: 'another', name: 'B', authType: 'privateKey', password: '', env: '生产', arthasVersion: '3.7.3' }),
     ];
     expect(parseServers(JSON.parse(JSON.stringify(servers)))).toEqual(servers);
   });
