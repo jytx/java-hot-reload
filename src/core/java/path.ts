@@ -4,8 +4,10 @@
  * 交互主线是「选一个文件，其余自动带出」，本文件负责把一条 .java 路径翻译成三样东西：
  * 属于哪个工程（按工程根目录最长前缀匹配）、哪个模块（src/main/java 的上一级目录）、
  * 哪个类（包路径 + 类简名）。全是纯函数：不读磁盘、不碰全局状态，便于单测。
+ *
+ * 按**内容**算类全名在同目录的 source.ts（源码里的 package 才是 javac 算产物路径的依据）。
  */
-import type { ModuleBinding, ProjectConfig } from '../types/config';
+import type { ModuleBinding, ProjectConfig } from '../../types/config';
 
 /** Maven 标准源码布局：模块目录下的 src/main/java */
 const SOURCE_LAYOUT = 'src/main/java';

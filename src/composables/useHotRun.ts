@@ -40,7 +40,7 @@ import { createSelectionActions, type SelectionActions } from './hot/node-select
  * 动作不在这里重复声明：从三组动作接口里挑出来对外暴露，每个动作的说明只在定义处写一遍
  */
 export interface HotRunStore extends
-  Pick<ProbeActions, 'pick' | 'drop' | 'submit' | 'removeFile' | 'reprobe'>,
+  Pick<ProbeActions, 'pick' | 'drop' | 'submit' | 'removeFile' | 'refreshFile' | 'reprobe'>,
   Pick<SelectionActions, 'selectAll' | 'selectNone' | 'selectFirstOnly' | 'toggleNode' | 'toggleServer'>,
   Pick<
     ExecuteActions,
@@ -266,6 +266,7 @@ export const useHotRun = (): HotRunStore => ({
   drop: probeActions.drop,
   submit: probeActions.submit,
   removeFile: probeActions.removeFile,
+  refreshFile: probeActions.refreshFile,
   reprobe: probeActions.reprobe,
   selectAll: selectionActions.selectAll,
   selectNone: selectionActions.selectNone,

@@ -147,6 +147,7 @@ onMounted(() => {
           @drop="hot.drop"
           @submit="hot.submit"
           @remove="hot.removeFile"
+          @refresh="hot.refreshFile"
         />
       </section>
 

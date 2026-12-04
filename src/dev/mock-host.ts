@@ -46,6 +46,24 @@ const isProjectJavaFile = (path: string): boolean =>
 const createKnownFiles = (options: MockOptions): ReadonlySet<string> =>
   new Set([...options.pickFiles, options.clipboard.trim()].filter((path) => path !== ''));
 
+/**
+ * 按路径造一段 .java 源码：package 与类名跟路径推导的一致
+ * （文件真的在磁盘上时读真实内容，读不到才用这一段顶上）
+ * @param path - .java 文件路径
+ * @returns 源码文本
+ */
+const mockSourceOf = (path: string): string => {
+  const marker = '/src/main/java/';
+  const index = path.indexOf(marker);
+  const rest = index < 0 ? path : path.slice(index + marker.length);
+  const segments = rest.split('/');
+  const fileName = segments.pop() ?? 'Unknown.java';
+  const packageName = segments.join('.');
+  const className = fileName.replace(/\.java$/, '');
+  const packageLine = packageName === '' ? '' : `package ${packageName};\n\n`;
+  return `${packageLine}public class ${className} {\n}\n`;
+};
+
 /** 按对话框的选择方式返回预置路径；没有预置路径视为用户取消 */
 const pickFor = (dialog: OpenDialogOptions, options: MockOptions): string[] | undefined => {
   const isDirectory = dialog.properties.includes('openDirectory');
@@ -127,9 +145,20 @@ const createMockServices = (options: MockOptions, installed: Map<string, string[
     return { moduleDirs: [...MOCK_MODULE_DIRS] };
   };
 
+  /**
+   * 读一个文件的内容：按路径造一段（package 与类名跟路径推导的一致）。
+   * 假宿主跑在浏览器里，读不了真实文件；刷新之后类全名不变，走查能看清前后差别。
+   */
+  const readTextFile = async (path: string): Promise<string | null> => {
+    if (!(knownFiles.has(path) || isProjectJavaFile(path))) return null;
+    await sleep(stepDelay);
+    return mockSourceOf(path);
+  };
+
   return {
     readClipboard: (): string => options.clipboard,
     fileExists: (path: string): Promise<boolean> => Promise.resolve(knownFiles.has(path) || isProjectJavaFile(path)),
+    readTextFile,
     probe: async (server: ServerConfig): Promise<ProbeResult> => {
       await sleep(stepDelay);
       // fail=probe：探测失败，界面据此显示「连接失败」并给出重试入口

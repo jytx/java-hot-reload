@@ -11,6 +11,7 @@
 import { computed, ref, watch } from 'vue';
 import type { ClassFileInfo } from '../../types/run';
 import type { HotFile } from './hot-rules';
+import FileRowList from './FileRowList.vue';
 
 /** 组件的属性 */
 export interface FilePickerProps {
@@ -41,12 +42,13 @@ interface ArtifactGroup {
 
 const props = defineProps<FilePickerProps>();
 
-/** 用户点按钮、拖文件、回车、移除这四种意图，交给 useHotRun 处理 */
+/** 用户点按钮、拖文件、回车、移除、刷新这五种意图，交给 useHotRun 处理 */
 const emit = defineEmits<{
   pick: [];
   drop: [files: File[]];
   submit: [text: string];
   remove: [path: string];
+  refresh: [path: string];
 }>();
 
 /** 是否正悬停在拖放区上（只用于高亮） */
@@ -104,13 +106,6 @@ const onSubmit = (): void => {
   draft.value = '';
 };
 
-/**
- * 文件名（路径的最后一段）
- * @param path - 文件路径
- * @returns 文件名
- */
-const fileNameOf = (path: string): string => path.split('/').pop() ?? path;
-
 /** 粘贴框的行数：跟着内容里的行数走（粘贴进来多个路径时能看到全部），最多 3 行，再多在框内滚动 */
 const pasteRows = computed<number>(() => Math.min(3, Math.max(1, draft.value.split('\n').length)));
 
@@ -142,22 +137,12 @@ const pasteHint = computed<string>(() =>
         <span class="muted">已选 {{ props.files.length }} 个文件（须属于同一个模块），可以继续拖入或粘贴追加</span>
         <button type="button" class="btn" data-action="add-files" :disabled="props.disabled" @click="emit('pick')">添加文件</button>
       </div>
-      <ul class="file-list">
-        <li v-for="file in props.files" :key="file.path" class="file-row" :data-path="file.path">
-          <span class="filename" :title="file.path">{{ fileNameOf(file.path) }}</span>
-          <code class="file-class ellipsis" :title="file.path">{{ file.className }}</code>
-          <button
-            type="button"
-            class="btn mini"
-            data-action="remove-file"
-            :disabled="props.disabled"
-            title="从列表里移除这个文件"
-            @click="emit('remove', file.path)"
-          >
-            移除
-          </button>
-        </li>
-      </ul>
+      <FileRowList
+        :files="props.files"
+        :disabled="props.disabled"
+        @refresh="emit('refresh', $event)"
+        @remove="emit('remove', $event)"
+      />
       <dl class="kv">
         <div>
           <dt>项目</dt>
@@ -242,8 +227,7 @@ const pasteHint = computed<string>(() =>
 .nowrap {
   white-space: nowrap;
 }
-/* 文件列表：文件多时限高滚动（约三行），把窗口高度留给下方的节点与日志 */
-.file-list,
+/* 产物列表：类全名长时一类会占到两行，限高三行，更多的类在块内滚动 */
 .artifacts {
   list-style: none;
   margin: 0;
@@ -253,22 +237,9 @@ const pasteHint = computed<string>(() =>
   display: flex;
   flex-direction: column;
   gap: 4px;
-}
-.file-list {
-  max-height: 76px;
-}
-/* 产物：类全名长时一类会占到两行，限高三行，更多的类在块内滚动 */
-.artifacts {
   max-height: 62px;
   font-size: 12px;
 }
-.file-row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-}
-.file-class { font-size: 11px; color: var(--muted); }
 .artifact-row {
   display: flex;
   align-items: baseline;

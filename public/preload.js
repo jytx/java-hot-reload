@@ -52,6 +52,8 @@ window.services = {
   readClipboard: desktop.readClipboard,
   /** 文件是否存在（粘贴路径、恢复上次选择的文件时校验） */
   fileExists: localFiles.fileExists,
+  /** 读一个文本文件的内容（热更页的「刷新」重新读一遍 .java）；读不到时为 null */
+  readTextFile: localFiles.readTextFile,
   /** 只读探测：进程列表 + java / arthas / boot jar / unzip */
   probe: arthasRemote.probe,
   /** 测试连接：仅验证凭据与可达性 */

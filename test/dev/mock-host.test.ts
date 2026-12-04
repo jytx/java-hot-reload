@@ -14,7 +14,7 @@ import { collectEvents, settleWith, tick, type EventCollector } from './mock-hel
 
 /** 契约 HostServices 的全部能力名 */
 const SERVICE_NAMES: readonly string[] = [
-  'readClipboard', 'fileExists', 'probe', 'testConnection', 'scanModules', 'prepare', 'execute', 'cancelRun',
+  'readClipboard', 'fileExists', 'readTextFile', 'probe', 'testConnection', 'scanModules', 'prepare', 'execute', 'cancelRun',
   'discardRun', 'listArthasVersions', 'downloadArthas', 'listLocalPackages', 'pushArthas', 'openDataDir',
 ];
 

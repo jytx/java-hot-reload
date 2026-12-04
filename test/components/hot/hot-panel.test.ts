@@ -128,6 +128,35 @@ describe('执行区的两个入口', () => {
   });
 });
 
+describe('文件行的「刷新」', () => {
+  it('点一下：重新读那个文件，并按内容里的包名与类名修正类全名', async () => {
+    const hot = useHotRun();
+    await hot.submit(SAMPLE);
+    host.readTextFile.mockResolvedValue(
+      'package com.other.pkg;\n\npublic class SaleOrderService { }\n',
+    );
+    const wrapper = await mountPanel();
+
+    await wrapper.find('[data-action="refresh-file"]').trigger('click');
+    await flushPromises();
+
+    expect(host.readTextFile).toHaveBeenCalledWith(SAMPLE);
+    expect(hot.files.value[0]?.className).toBe('com.other.pkg.SaleOrderService');
+  });
+
+  it('文件读不到时从列表里移除', async () => {
+    const hot = useHotRun();
+    await hot.submit(SAMPLE);
+    host.readTextFile.mockResolvedValue(null);
+    const wrapper = await mountPanel();
+
+    await wrapper.find('[data-action="refresh-file"]').trigger('click');
+    await flushPromises();
+
+    expect(hot.files.value).toHaveLength(0);
+  });
+});
+
 describe('事件订阅常驻', () => {
   it('面板卸载后宿主推来的日志仍然写进状态', async () => {
     const hot = useHotRun();

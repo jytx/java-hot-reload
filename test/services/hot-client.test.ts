@@ -36,6 +36,7 @@ import {
 const makeFakeServices = (): HostServices => ({
   readClipboard: vi.fn(() => 'clip-text'),
   fileExists: vi.fn().mockResolvedValue(true),
+  readTextFile: vi.fn().mockResolvedValue('package a;'),
   probe: vi.fn().mockResolvedValue({ ok: false, error: '尚未实现' }),
   testConnection: vi.fn().mockResolvedValue({ ok: true }),
   scanModules: vi.fn().mockResolvedValue({ moduleDirs: ['demo-order'] }),

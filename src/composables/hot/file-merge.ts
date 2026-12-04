@@ -5,11 +5,11 @@
  * - 不是 .java、不在任何项目下、不是标准 Maven 布局 → 拒绝，原因沿用识别的文案；
  * - 与列表里的文件不在同一个模块 → 拒绝：一次只能热更一个模块的文件，目标节点是按模块探测的；
  * - 已经在列表里 → 跳过（同一个文件热更两遍没有意义，产物还会收集两遍）。
- * 合法性全部交给 core/java-path.ts 的 identifyTarget，这里不另写一套识别规则；
+ * 合法性全部交给 core/java/path.ts 的 identifyTarget，这里不另写一套识别规则；
  * 查磁盘（文件在不在）也不在这里做：那是调用方的事。
  */
 import type { ProjectConfig } from '../../types/config';
-import { moduleUnboundNoticeOf, normalizePath, identifyTarget, type IdentifiedTarget } from '../../core/java-path';
+import { moduleUnboundNoticeOf, normalizePath, identifyTarget, type IdentifiedTarget } from '../../core/java/path';
 import { EMPTY_HOT_TARGET, type HotFile, type HotTarget } from '../../components/hot/hot-rules';
 
 /**

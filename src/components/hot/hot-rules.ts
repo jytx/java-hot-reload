@@ -181,6 +181,21 @@ export const resetRoundStateOf = (state: HotState): void => {
 };
 
 /**
+ * 清掉上一轮的产物与结果（文件重新识别之后用）。
+ *
+ * 产物是上一次编译出来的，类全名变了就与它对不上号；结果条与台账标记也跟着失效。
+ * 节点与探测结果不动：模块归属没变，目标节点还是那些。
+ * @param state - 页面状态
+ */
+export const resetArtifactsOf = (state: HotState): void => {
+  state.classFiles.value = [];
+  state.majorVersion.value = null;
+  state.result.value = null;
+  state.ledgerSaved.value = false;
+  state.stages.value = { compile: 'idle', upload: 'idle', hash: 'idle', replace: 'idle' };
+};
+
+/**
  * 汇总一次执行的结果
  * @param nodeResults - 各节点的最终结果
  * @param cancelled - 是否被中止

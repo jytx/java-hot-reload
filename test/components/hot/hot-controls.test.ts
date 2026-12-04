@@ -120,6 +120,18 @@ describe('FilePicker', () => {
     expect(wrapper.emitted('pick')).toHaveLength(1);
   });
 
+  it('每行有一个「刷新」按钮（在「移除」左边）：点了派发那个文件的路径', async () => {
+    const wrapper = mount(FilePicker, {
+      props: { ...fileProps, files: [FILE_A, FILE_B], projectName: 'DemoProject', moduleName: 'demo-order' },
+    });
+    const rows = wrapper.findAll('.file-row');
+    // 刷新在移除的前面
+    const actions = rows[0].findAll('button').map((button) => button.attributes('data-action'));
+    expect(actions).toEqual(['refresh-file', 'remove-file']);
+    await rows[1].find('[data-action="refresh-file"]').trigger('click');
+    expect(wrapper.emitted('refresh')?.[0]).toEqual([FILE_B.path]);
+  });
+
   it('文件列表里也能继续拖入：拖放区与列表是同一个元素', async () => {
     const wrapper = mount(FilePicker, { props: { ...fileProps, files: [FILE_A] } });
     await wrapper.find('.filecard').trigger('drop', { dataTransfer: { files: [new File([''], 'B.java')] } });
@@ -129,6 +141,7 @@ describe('FilePicker', () => {
   it('锁定时移除与添加都禁用', () => {
     const wrapper = mount(FilePicker, { props: { ...fileProps, files: [FILE_A], disabled: true } });
     expect(wrapper.find('[data-action="remove-file"]').attributes('disabled')).toBeDefined();
+    expect(wrapper.find('[data-action="refresh-file"]').attributes('disabled')).toBeDefined();
     expect(wrapper.find('[data-action="add-files"]').attributes('disabled')).toBeDefined();
   });
 

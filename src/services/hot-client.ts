@@ -50,6 +50,14 @@ export const readClipboard = (): string => window.services?.readClipboard() ?? '
 export const fileExists = (path: string): Promise<boolean> => callService((services) => services.fileExists(path));
 
 /**
+ * 读一个文本文件的内容（UTF-8）。读不到（不存在、没权限）时为 null
+ * @param path - 文件路径
+ * @returns 文件内容；读不到时为 null
+ */
+export const readTextFile = (path: string): Promise<string | null> =>
+  callService((services) => services.readTextFile(path));
+
+/**
  * 直接调宿主的探测能力（底层直通，不走缓存）。
  *
  * 各页面不要直接用它：探测是连服务器的动作，同一台服务器会被热更新页、项目页、Arthas 页反复探测。

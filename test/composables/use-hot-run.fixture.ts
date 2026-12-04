@@ -98,6 +98,8 @@ export interface HotHostMock {
   readonly readClipboard: Mock;
   /** 文件是否存在 */
   readonly fileExists: Mock;
+  /** 读一个文本文件的内容 */
+  readonly readTextFile: Mock;
   /** 探测 */
   readonly probe: Mock;
   /** 编译上传 */
@@ -121,6 +123,7 @@ export interface HotHostMock {
 export const installHotHost = (): HotHostMock => {
   const readClipboard: Mock = vi.fn().mockReturnValue('');
   const fileExists: Mock = vi.fn().mockResolvedValue(true);
+  const readTextFile: Mock = vi.fn().mockResolvedValue(null);
   const probe: Mock = vi.fn().mockResolvedValue({ ok: true, processes: PROCESSES, env: ENV });
   const prepare: Mock = vi
     .fn()
@@ -154,6 +157,7 @@ export const installHotHost = (): HotHostMock => {
   window.services = {
     readClipboard,
     fileExists,
+    readTextFile,
     probe,
     prepare,
     execute,
@@ -167,5 +171,5 @@ export const installHotHost = (): HotHostMock => {
   config.saveLedger([]);
   useProbe().invalidateAll();
 
-  return { readClipboard, fileExists, probe, prepare, execute, cancelRun, discardRun, notify, utools };
+  return { readClipboard, fileExists, readTextFile, probe, prepare, execute, cancelRun, discardRun, notify, utools };
 };

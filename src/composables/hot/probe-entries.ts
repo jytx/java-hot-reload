@@ -4,9 +4,10 @@
  * 从 useHotRun.probe.ts 拆出来：那个文件是「识别与探测」的核心，这里是包在核心之上的用户入口。
  * 状态由 useHotRun.ts 创建后传进来，本模块不持有自己的状态。
  */
-import type { HotFile, HotState } from '../../components/hot/hot-rules';
-import { isJavaFilePath } from '../../core/java-path';
-import { fileExists, getPathForFile, pickFiles } from '../../services/hot-client';
+import { resetArtifactsOf, type HotFile, type HotState } from '../../components/hot/hot-rules';
+import { isJavaFilePath } from '../../core/java/path';
+import { classNameOfJavaSource } from '../../core/java/source';
+import { fileExists, getPathForFile, pickFiles, readTextFile } from '../../services/hot-client';
 import { useConfig } from '../useConfig';
 import { useProbe } from '../useProbe';
 import { useToast } from '../useToast';
@@ -21,6 +22,8 @@ export interface ProbeActions extends TargetSource {
   appendTo(paths: readonly string[]): Promise<void>;
   /** 从列表里移除一个文件 */
   removeFile(path: string): Promise<void>;
+  /** 重新读一个文件的内容，按内容里的 package 与类型声明修正类全名 */
+  refreshFile(path: string): Promise<void>;
   /** 进入插件时自动填入文件：剪贴板里是新路径就切换过去，否则保留当前选择；项目配置变了就重新探测 */
   autoFill(): Promise<void>;
   /** 重新探测（强制连一次，忽略探测缓存） */
@@ -115,10 +118,51 @@ export const createProbeActions = (state: HotState): ProbeActions => {
     await core.appendTo(paths);
   };
 
+  /**
+   * 重新读一个文件的内容，按内容里的 package 与类型声明修正类全名
+   *
+   * 类全名默认是按**路径**推的（包路径 + 文件名），但源码里的 package 才是 javac 算产物路径的依据：
+   * 两者不一致时按路径推的类全名会找不到产物。改了包名或类名之后点「刷新」，
+   * 这里重新读一遍文件、按内容算出类全名并写回列表。
+   */
+  const refreshFile = async (path: string): Promise<void> => {
+    if (core.isLocked()) {
+      useToast().show('正在探测或执行热更新，请完成或中止后再刷新文件');
+      return;
+    }
+    const file = state.files.value.find((item) => item.path === path);
+    if (file === undefined) return;
+    const content = await readTextFile(path);
+    if (content === null) {
+      // 读不到（文件没了或没权限）：它已经不能热更了，从列表里移除
+      const next = state.files.value.filter((item) => item.path !== path);
+      state.files.value = next;
+      useToast().show(`文件读不到，已从列表移除：${path}`);
+      return;
+    }
+    const fileName = path.split('/').pop() ?? path;
+    const className = classNameOfJavaSource(content, fileName);
+    if (className === null) {
+      useToast().show(`认不出这个文件里的类（没有顶层类型声明）：${fileName}`);
+      return;
+    }
+    if (className === file.className) {
+      useToast().show(`已重新读取 ${fileName}，类全名没有变化`);
+      return;
+    }
+    state.files.value = state.files.value.map((item) =>
+      item.path === path ? { ...item, className } : item,
+    );
+    // 产物是上一次编译出来的，类全名变了就对不上号了，清掉
+    resetArtifactsOf(state);
+    useToast().show(`已按文件内容更新类全名：${file.className} → ${className}`);
+  };
+
   return {
     replaceWith: core.replaceWith,
     appendTo: core.appendTo,
     removeFile: core.removeFile,
+    refreshFile,
     probeBound: core.probeBound,
     syncTarget: core.syncTarget,
     autoFill,

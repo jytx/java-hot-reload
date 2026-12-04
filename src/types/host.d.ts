@@ -39,6 +39,8 @@ export interface HostServices {
   readClipboard(): string;
   /** 文件是否存在（粘贴路径、恢复上次选择的文件时校验） */
   fileExists(path: string): Promise<boolean>;
+  /** 读一个文本文件的内容（UTF-8）；读不到时为 null */
+  readTextFile(path: string): Promise<string | null>;
   /** 只读探测：进程列表 + java / arthas / boot jar / unzip */
   probe(server: ServerConfig): Promise<ProbeResult>;
   testConnection(server: ServerConfig): Promise<{ ok: boolean }>;

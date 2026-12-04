@@ -50,6 +50,20 @@ const fileExists = async (target) => {
 };
 
 /**
+ * 读一个文本文件的内容（UTF-8）。读不到（不存在、没权限、是目录）时返回 null。
+ * 只读不写：热更新页的「刷新」靠它重新读一遍 .java，按内容里的 package 与类名修正类全名。
+ * @param {string} target - 要读的文件路径
+ * @returns {Promise<string | null>} 文件内容；读不到时为 null
+ */
+const readTextFile = async (target) => {
+  try {
+    return await fs.promises.readFile(target, 'utf8');
+  } catch {
+    return null;
+  }
+};
+
+/**
  * 列出 rootPath 下「直接包含 marker 各级子目录」的子目录，返回相对 rootPath 的路径，最深 maxDepth 层
  * @param {string} rootPath - 工程根目录
  * @param {string[]} marker - 判定标志的各级目录名，如 ['src', 'main', 'java']
@@ -112,6 +126,7 @@ module.exports = {
   MODULE_MARKER,
   shouldDescend,
   fileExists,
+  readTextFile,
   scanDirsContaining,
   scanModules,
   ensureDataDir,

@@ -12,8 +12,8 @@ import {
   normalizeModuleDir,
   normalizePath,
   parseJavaFileIn,
-} from '../../src/core/java-path';
-import { makeModule, makeProject } from '../helpers';
+} from '../../../src/core/java/path';
+import { makeModule, makeProject } from '../../helpers';
 
 /** DemoProject 工程的根目录与示例文件 */
 const ROOT = '/Users/dev/code/demo-project';

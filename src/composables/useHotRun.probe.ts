@@ -4,7 +4,7 @@
  * 用户选文件的各个入口（对话框 / 拖拽 / 粘贴 / 进入插件时自动填入 / 重新探测）在同目录 hot/probe-entries.ts，
  * 它们都落到这里的核心能力上。状态由 useHotRun.ts 创建后传进来（工厂函数），本模块不持有自己的状态。
  * 文件列表的合并规则在同目录 hot/file-merge.ts（纯函数），节点勾选在 hot/node-selection.ts，
- * 单个路径的识别规则在 core/java-path.ts 的 identifyTarget。
+ * 单个路径的识别规则在 core/java/path.ts 的 identifyTarget。
  *
  * 文件列表是追加式的：拖拽、粘贴、对话框多选都是往列表里加；剪贴板自动填入与恢复上次选择
  * 是「切到这几个文件」，替换整个列表。全部文件必须属于同一个模块（目标节点按模块探测）。
@@ -15,7 +15,7 @@ import { fileExists, readClipboard } from '../services/hot-client';
 import { useConfig } from './useConfig';
 import { useProbe } from './useProbe';
 import { useToast } from './useToast';
-import { bindingKeyOf } from '../core/java-path';
+import { bindingKeyOf } from '../core/java/path';
 import {
   EMPTY_HOT_TARGET,
   isLockedPhase,
@@ -203,8 +203,13 @@ export const createProbeCore = (state: HotState): ProbeCore => {
       return { invalid: true, stale: true };
     }
     state.fileError.value = '';
-    // 类名以当前的识别结果为准（项目根目录改过之后类全名可能变）
-    state.files.value = [...plan.files];
+    // 类名以列表里已有的为准（用户可能用「刷新」按文件内容改过类全名）：
+    // 按路径重新识别只更新归属，不覆盖类全名
+    const known = new Map(current.map((file) => [file.path, file.className]));
+    state.files.value = plan.files.map((file) => ({
+      ...file,
+      className: known.get(file.path) ?? file.className,
+    }));
     state.target.value = plan.target;
     state.moduleNotice.value = moduleNoticeOf(plan.target, true);
     if (plan.target.module === null) {
