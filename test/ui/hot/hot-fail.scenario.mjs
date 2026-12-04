@@ -18,6 +18,9 @@ export default [
   { kind: 'open', query: { pick: JAVA_FILE, scenario: 'fail' } },
   { kind: 'waitFor', selector: '.dropzone', state: 'visible' },
   { kind: 'click', selector: '.dropzone .btn' },
+  // 选完文件只列出服务器，勾选后才探测；这里要两台都探（节点分布在两台机器上）
+  { kind: 'waitFor', selector: '.card.nodes .srv', state: 'visible' },
+  { kind: 'click', selector: '[data-action="select-all"]' },
   { kind: 'waitFor', selector: '.card.nodes .node', state: 'visible' },
 
   // 显式固定勾选集合：全不选 → 逐个勾上

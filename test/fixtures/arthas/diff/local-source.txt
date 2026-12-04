@@ -1,0 +1,110 @@
+/*
+ * Decompiled with CFR.
+ * 
+ * Could not load the following classes:
+ *  demo3.KitchenSink$1
+ */
+package demo3;
+
+import demo3.KitchenSink;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
+
+public class KitchenSink<T extends Number> {
+    public static final String CONST = "constant";
+    private static int counter;
+    private final List<String> names = new ArrayList<String>();
+    private final Map<String, List<Integer>> index = new HashMap<String, List<Integer>>();
+    protected T number;
+    private volatile boolean flag;
+    private int extra;
+    private static final Supplier<KitchenSink<Integer>> FACTORY;
+
+    static {
+        FACTORY = () -> new KitchenSink<Integer>(1);
+        counter = 7;
+    }
+
+    public KitchenSink(T number) {
+        this.number = number;
+    }
+
+    static /* synthetic */ List access$000(KitchenSink x0) {
+        return x0.names;
+    }
+
+    /*
+     * WARNING - Removed try catching itself - possible behaviour change.
+     */
+    public int compute(int x) throws IllegalStateException {
+        int total = 0;
+        block9: for (int i = 0; i < x; ++i) {
+            if (i % 2 == 0) continue;
+            switch (i % 3) {
+                case 0: {
+                    total += i;
+                    continue block9;
+                }
+                case 1: {
+                    total -= i;
+                    continue block9;
+                }
+                default: {
+                    total ^= i;
+                }
+            }
+        }
+        try {
+            total /= x - x;
+        }
+        catch (ArithmeticException e) {
+            total = -2;
+        }
+        finally {
+            ++counter;
+        }
+        return total;
+    }
+
+    public List<String> copyNames() {
+        ArrayList<String> out = new ArrayList<String>();
+        for (String n : this.names) {
+            if (n == null || n.isEmpty()) continue;
+            out.add(n.toUpperCase());
+        }
+        return out;
+    }
+
+    public String describe() {
+        1 r = new /* Unavailable Anonymous Inner Class!! */;
+        r.run();
+        Supplier<String> s = () -> "lambda:" + this.names.size();
+        return s.get() + CONST;
+    }
+
+    public int doubled(int x) {
+        return x * 2;
+    }
+
+    public static int getCounter() {
+        return counter;
+    }
+
+    public <R extends CharSequence & Comparable<R>> R pick(R a, R b) {
+        return a.length() > b.length() ? a : b;
+    }
+
+    public synchronized List<String> sortedNames() {
+        ArrayList<String> copy = new ArrayList<String>(this.names);
+        Collections.sort(copy);
+        return copy;
+    }
+
+    public String toString() {
+        return "KitchenSink{" + this.number + "," + this.names + '}';
+    }
+}

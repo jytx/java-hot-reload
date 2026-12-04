@@ -10,11 +10,11 @@ import {
   loadServers,
   loadProjects,
   loadLedger,
-  loadLastFile,
+  loadLastFiles,
   saveServers as persistServers,
   saveProjects as persistProjects,
   saveLedger as persistLedger,
-  saveLastFile as persistLastFile,
+  saveLastFiles as persistLastFiles,
 } from '../core/storage';
 
 /** useConfig() 返回的共享状态与保存函数 */
@@ -25,16 +25,16 @@ export interface ConfigStore {
   readonly projects: Ref<ProjectConfig[]>;
   /** 热更新台账 */
   readonly ledger: Ref<LedgerRecord[]>;
-  /** 上次选择的 .java 路径，空串表示没有 */
-  readonly lastFile: Ref<string>;
+  /** 上次选择的 .java 路径列表（一次热更可以选多个文件），空数组表示没有 */
+  readonly lastFiles: Ref<string[]>;
   /** 整体替换服务器列表并落库；落库失败时抛出，内存状态保持不变 */
   saveServers(next: readonly ServerConfig[]): void;
   /** 整体替换项目列表并落库；落库失败时抛出，内存状态保持不变 */
   saveProjects(next: readonly ProjectConfig[]): void;
   /** 整体替换台账并落库；落库失败时抛出，内存状态保持不变 */
   saveLedger(next: readonly LedgerRecord[]): void;
-  /** 保存上次选择的 .java 路径（传空串表示清除）；落库失败时抛出，内存状态保持不变 */
-  saveLastFile(path: string): void;
+  /** 保存上次选择的 .java 路径列表（传空数组表示清除）；落库失败时抛出，内存状态保持不变 */
+  saveLastFiles(paths: readonly string[]): void;
   /** 丢弃内存中的状态，重新从 dbStorage 读入 */
   reload(): void;
 }
@@ -42,7 +42,7 @@ export interface ConfigStore {
 const servers = ref<ServerConfig[]>([]);
 const projects = ref<ProjectConfig[]>([]);
 const ledger = ref<LedgerRecord[]>([]);
-const lastFile = ref('');
+const lastFiles = ref<string[]>([]);
 
 /** 是否已从 dbStorage 读入过 */
 let loaded = false;
@@ -51,7 +51,7 @@ const loadAll = (): void => {
   servers.value = loadServers();
   projects.value = loadProjects();
   ledger.value = loadLedger();
-  lastFile.value = loadLastFile();
+  lastFiles.value = loadLastFiles();
   loaded = true;
 };
 
@@ -71,14 +71,11 @@ export const useConfig = (): ConfigStore => {
     servers,
     projects,
     ledger,
-    lastFile,
+    lastFiles,
     saveServers: (next) => persistThen(servers, persistServers, next),
     saveProjects: (next) => persistThen(projects, persistProjects, next),
     saveLedger: (next) => persistThen(ledger, persistLedger, next),
-    saveLastFile: (path) => {
-      persistLastFile(path);
-      lastFile.value = path;
-    },
+    saveLastFiles: (paths) => persistThen(lastFiles, persistLastFiles, paths),
     reload: loadAll,
   };
 };

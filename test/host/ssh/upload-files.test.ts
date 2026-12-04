@@ -159,6 +159,59 @@ describe('uploadFiles', () => {
     expect(commands.some((command) => command.startsWith('mkdir'))).toBe(false);
   });
 
+  it('文件名带子目录时：批次目录仍独占创建，子目录在它下面一次建好（去重），文件落到子目录里', async () => {
+    // 一次热更多个类时产物按包路径放：不同包的同名类（都是 User.class）才不会互相覆盖
+    const { client, commands, written } = makeClient({ owner: 'root', mkdirCode: 0, reportedSize: null });
+    const result = await uploadFiles(
+      client as unknown as Parameters<typeof uploadFiles>[0],
+      '/tmp/hotdeploy/A-1',
+      [
+        { localPath: LOCAL_FILE, fileName: 'com/x/User.class' },
+        { localPath: LOCAL_FILE, fileName: 'com/x/User$1.class' },
+        { localPath: LOCAL_FILE, fileName: 'HrDecompile.class' },
+        { localPath: LOCAL_FILE, fileName: 'com/y/User.class' },
+      ],
+      'root',
+      5000,
+      null,
+    );
+    // 批次目录独占创建（不带 -p）；子目录只建一次、只建两级里用到的那两个
+    expect(commands.filter((command) => command.startsWith('mkdir'))).toEqual([
+      "mkdir '/tmp/hotdeploy/A-1'",
+      "mkdir -p '/tmp/hotdeploy/A-1/com/x' '/tmp/hotdeploy/A-1/com/y'",
+    ]);
+    expect([...written.keys()]).toEqual([
+      '/tmp/hotdeploy/A-1/com/x/User.class',
+      '/tmp/hotdeploy/A-1/com/x/User$1.class',
+      '/tmp/hotdeploy/A-1/HrDecompile.class',
+      '/tmp/hotdeploy/A-1/com/y/User.class',
+    ]);
+    expect(result.map((item) => item.name)).toEqual([
+      'com/x/User.class',
+      'com/x/User$1.class',
+      'HrDecompile.class',
+      'com/y/User.class',
+    ]);
+  });
+
+  it('远端相对路径不合法时当场拒绝，不在远端建任何目录：不能让它写到批次目录外面去', async () => {
+    const bad = ['/etc/passwd', '../../etc/passwd', 'com//x/A.class', 'com/../A.class', 'com\\x\\A.class', ''];
+    for (const fileName of bad) {
+      const { client, commands } = makeClient({ owner: 'root', mkdirCode: 0, reportedSize: null });
+      await expect(
+        uploadFiles(
+          client as unknown as Parameters<typeof uploadFiles>[0],
+          '/tmp/hotdeploy/A-1',
+          [{ localPath: LOCAL_FILE, fileName }],
+          'root',
+          5000,
+          null,
+        ),
+      ).rejects.toThrow('远端相对路径不合法');
+      expect(commands).toHaveLength(0);
+    }
+  });
+
   it('分块写入并逐块回报进度：近 20MB 的包推送时界面才有字节级的进度，而不是只有 0 与总量', async () => {
     // 三个 64KB 的块再多一点：足够跨过一块的边界
     const bigPath = join(await mkdtemp(join(tmpdir(), 'hr-upload-')), 'big.zip');

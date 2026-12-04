@@ -1,7 +1,7 @@
 /**
  * @file 配置与台账的持久化（ztools.dbStorage，每种实体一个 key，含运行时边界解析）
  *
- * 四个 key：hr:servers / hr:projects / hr:ledger / hr:last（上次选择的 .java 路径）。
+ * 四个 key：hr:servers / hr:projects / hr:ledger / hr:last（上次选择的 .java 路径列表）。
  * 写入时显式 JSON 序列化；读取时兼容两种落库形态——JSON 字符串（本插件写入）与已反序列化的值
  * （宿主自动序列化 / 旧数据）。
  *
@@ -9,8 +9,9 @@
  * （模块绑定、台账都靠 id 关联，没有 id 的条目无法被引用），保证落库脏数据不致崩溃。
  * 只有 load* / save* 接触 window.utools。
  */
-import type { ServerConfig, ProjectConfig, ModuleBinding, LedgerRecord, AuthType, ServerEnv, CompileMode } from '../types/config';
+import type { ServerConfig, ProjectConfig, ModuleBinding, LedgerRecord, AuthType, CompileMode } from '../types/config';
 import { SERVER_DEFAULTS, DEFAULT_MVN_ARGS } from '../types/config';
+import type { LedgerDiff, LedgerDiffLine } from '../types/diff';
 import type { NodeResult, TargetProcess, RunStatus } from '../types/run';
 
 /** dbStorage 存储 key */
@@ -22,7 +23,6 @@ export const STORAGE_KEYS = Object.freeze({
 });
 
 const AUTH_TYPES: readonly AuthType[] = ['password', 'privateKey'];
-const SERVER_ENVS: readonly ServerEnv[] = ['test', 'prod'];
 const COMPILE_MODES: readonly CompileMode[] = ['fast', 'maven'];
 const RUN_STATUSES: readonly RunStatus[] = ['pending', 'running', 'ok', 'failed', 'skipped'];
 
@@ -90,7 +90,12 @@ const parseServer = (raw: unknown): ServerConfig | null => {
     password: asString(record.password, SERVER_DEFAULTS.password),
     privateKeyPath: asString(record.privateKeyPath, SERVER_DEFAULTS.privateKeyPath),
     passphrase: asString(record.passphrase, SERVER_DEFAULTS.passphrase),
-    env: asEnum<ServerEnv>(record.env, SERVER_ENVS, SERVER_DEFAULTS.env),
+    env: asString(record.env, SERVER_DEFAULTS.env),
+    // 老配置没有这一项：环境是 prod 的服务器自动按「提交前对比」处理，行为与升级前一致
+    compareBeforeApply: asBool(
+      record.compareBeforeApply,
+      record.env === 'prod',
+    ),
     javaPath: asString(record.javaPath, SERVER_DEFAULTS.javaPath),
     bootJarPath: asString(record.bootJarPath, SERVER_DEFAULTS.bootJarPath),
     updateBootJar: asBool(record.updateBootJar, SERVER_DEFAULTS.updateBootJar),
@@ -160,21 +165,56 @@ const parseNodeResult = (raw: unknown): NodeResult | null => {
   };
 };
 
+/** 差异行的类型：上下文行、新增行、删除行 */
+const DIFF_LINE_CHANGES: readonly LedgerDiffLine['change'][] = ['context', 'add', 'del'];
+
+const parseLedgerDiffLine = (raw: unknown): LedgerDiffLine | null => {
+  const record = asRecord(raw);
+  if (record === null) return null;
+  return {
+    // 认不出来的行类型按上下文行处理：显示成一行原文总比丢掉强
+    change: asEnum<LedgerDiffLine['change']>(record.change, DIFF_LINE_CHANGES, 'context'),
+    lineNumber: asInt(record.lineNumber, 0, Number.MAX_SAFE_INTEGER, 0),
+    text: asString(record.text, ''),
+  };
+};
+
+const parseLedgerDiff = (raw: unknown): LedgerDiff | null => {
+  const record = asRecord(raw);
+  if (record === null) return null;
+  const serverId = asId(record.serverId);
+  const className = asString(record.className, '');
+  // 没有服务器 id 或类名的差异条目没法归类，丢掉
+  if (serverId === null || className === '') return null;
+  return {
+    className,
+    serverId,
+    serverName: asString(record.serverName, serverId),
+    pid: asInt(record.pid, 1, Number.MAX_SAFE_INTEGER, 0),
+    error: asStringOrNull(record.error),
+    lines: parseList(record.lines, parseLedgerDiffLine),
+  };
+};
+
 const parseLedgerRecord = (raw: unknown): LedgerRecord | null => {
   const item = withId(raw);
   if (item === null) return null;
   const { id, record } = item;
+  const classNames = asStringList(record.classNames);
   return {
     id,
     at: asNonNegative(record.at, 0),
     projectId: asString(record.projectId, ''),
     projectName: asString(record.projectName, ''),
     moduleDir: asString(record.moduleDir, ''),
-    className: asString(record.className, ''),
+    // 旧记录只有一个 className：迁进列表，台账照常显示
+    classNames: classNames.length > 0 ? classNames : asStringList([record.className]),
     classFiles: asStringList(record.classFiles),
     nodes: parseList(record.nodes, parseNodeResult),
     durationMs: asNonNegative(record.durationMs, 0),
     released: asBool(record.released, false),
+    // 旧记录没有差异这一项：空数组，界面上显示「没有记录差异」
+    diffs: parseList(record.diffs, parseLedgerDiff),
   };
 };
 
@@ -187,8 +227,20 @@ export const parseProjects = (raw: unknown): ProjectConfig[] => parseList(raw, p
 /** 把 unknown 解析为台账列表；结构不合法的节点条目被丢弃，所在记录保留 */
 export const parseLedger = (raw: unknown): LedgerRecord[] => parseList(raw, parseLedgerRecord);
 
-/** 把 unknown 解析为上次选择的路径；不是字符串视为没有 */
+/** 把 unknown 解析为单个路径；不是字符串视为没有 */
 export const parseLastFile = (raw: unknown): string => (typeof raw === 'string' ? raw : '');
+
+/**
+ * 把 unknown（已反序列化的落库值）解析为上次选择的路径列表
+ * 新版本存的是路径数组；旧版本只存了一个路径，按单文件处理
+ * @param raw - 已反序列化的落库值
+ * @returns 路径列表；没有时为空数组
+ */
+export const parseLastFiles = (raw: unknown): string[] => {
+  if (Array.isArray(raw)) return asStringList(raw);
+  const single = parseLastFile(raw);
+  return single === '' ? [] : [single];
+};
 
 // ---- 读写 window.utools.dbStorage ----
 
@@ -222,13 +274,14 @@ export const loadProjects = (): ProjectConfig[] => parseProjects(decode(loadRaw(
 export const loadLedger = (): LedgerRecord[] => parseLedger(decode(loadRaw(STORAGE_KEYS.ledger)));
 
 /**
- * 读取上次选择的 .java 路径（没有时为空串）
- * 本插件存的是 JSON 字符串；也兼容直接存了裸路径的形态——JSON 解析不出来时把原文当作路径
+ * 读取上次选择的 .java 路径列表（没有时为空数组）
+ * 本插件存的是 JSON：新版本是路径数组，旧版本是一个路径的 JSON 字符串；也兼容直接存了裸路径的形态——
+ * JSON 解析不出来时把原文当作路径
  */
-export const loadLastFile = (): string => {
+export const loadLastFiles = (): string[] => {
   const raw = loadRaw(STORAGE_KEYS.last);
   const decoded = decode(raw);
-  return typeof decoded === 'string' ? decoded : parseLastFile(raw);
+  return parseLastFiles(decoded ?? raw);
 };
 
 /** 保存全部服务器配置 */
@@ -240,5 +293,5 @@ export const saveProjects = (projects: readonly ProjectConfig[]): void => storeJ
 /** 保存全部台账记录 */
 export const saveLedger = (ledger: readonly LedgerRecord[]): void => storeJson(STORAGE_KEYS.ledger, ledger);
 
-/** 保存上次选择的 .java 路径（传空串表示清除） */
-export const saveLastFile = (path: string): void => storeJson(STORAGE_KEYS.last, path);
+/** 保存上次选择的 .java 路径列表（传空数组表示清除） */
+export const saveLastFiles = (paths: readonly string[]): void => storeJson(STORAGE_KEYS.last, [...paths]);

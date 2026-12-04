@@ -62,6 +62,7 @@ beforeEach(() => {
     MODULE_MARKER: ['src', 'main', 'java'],
     shouldDescend: (): boolean => true,
     fileExists: (): Promise<boolean> => Promise.resolve(true),
+    readTextFile: (): Promise<string | null> => Promise.resolve('package a;'),
     scanDirsContaining: (): Promise<string[]> => Promise.resolve([]),
     scanModules: (): Promise<{ moduleDirs: string[] }> => Promise.resolve({ moduleDirs: [] }),
     ensureDataDir: (): Promise<string> => Promise.resolve('/tmp/java-hot-reload'),

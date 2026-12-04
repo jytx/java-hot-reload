@@ -3,8 +3,8 @@
  * @file 台账页（页签 ledger）的根组件：记录列表 + 「仅看未发布」筛选 + 勾选复制 + 标记已发布 / 复制 / 删除记录
  *
  * 归属：台账页组。数据来自 useConfig().ledger（骨架的共享状态，持久化到 dbStorage 的 hr:ledger）。
- * 格式化一律走 src/core/ledger-format.ts：界面显示与复制到剪贴板的文本用同一套规则；
- * 展示视图（按服务器分组的节点结果）在同目录的 ledger-view.ts。
+ * 格式化一律走 src/core/ledger/ 下的纯函数：界面显示与复制到剪贴板的文本用同一套规则；
+ * 展示视图（按服务器分组的节点结果、记下的差异）在同目录的 ledger-view.ts。
  *
  * 三条纪律：
  * 1. 改动台账前先想清楚落库顺序——saveLedger 是「先落库再改内存」，落库失败时内存不变，界面不会出现假数据；
@@ -17,10 +17,9 @@ import { useToast } from '../../composables/useToast';
 import { copyText, isHostAvailable } from '../../services/hot-client';
 import {
   filterRecords,
-  formatDeleteConfirm,
-  formatRecordText,
   sortRecordsByTimeDesc,
-} from '../../core/ledger-format';
+} from '../../core/ledger/format';
+import { formatDeleteConfirm, formatRecordText } from '../../core/ledger/text';
 import { buildRecordView, type LedgerRecordView } from './ledger-view';
 import type { LedgerRecord } from '../../types/config';
 import { createClickGuard, DOUBLE_CLICK_MS } from '../common/click-guard';

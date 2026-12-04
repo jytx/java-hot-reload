@@ -4,8 +4,10 @@
  *
  * 组件只展示：日志由上层传进来，「复制」「清空」抛事件给上层处理。
  * 新行进来时把滚动位置拉到最底，否则用户看不到最新的那几行。
+ * 日志框的高度由上层的布局决定（步骤区与日志区之间那条分隔条能拖），
+ * 高度变了也保持贴底：不然放大日志区时最后几行会悬在半空。
  */
-import { nextTick, ref, watch } from 'vue';
+import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import type { LogLine } from '../../types/run';
 import { formatLogTime } from './hot-format';
 
@@ -26,22 +28,47 @@ const emit = defineEmits<{
 /** 日志滚动容器 */
 const box = ref<HTMLElement | null>(null);
 
+/** 把滚动位置拉到最底：用户要看到最新的那几行 */
+const scrollToBottom = async (): Promise<void> => {
+  await nextTick();
+  const element = box.value;
+  if (element === null) return;
+  element.scrollTop = element.scrollHeight;
+};
+
 // 有新日志时滚到底部
 watch(
   () => props.logs.length,
   async () => {
-    await nextTick();
-    const element = box.value;
-    if (element === null) return;
-    element.scrollTop = element.scrollHeight;
+    await scrollToBottom();
   },
 );
+
+/** 日志框尺寸观察器：高度变了（拖分隔条）也贴底 */
+let observer: ResizeObserver | null = null;
+
+onMounted(() => {
+  if (typeof ResizeObserver !== 'function') return;
+  const element = box.value;
+  if (element === null) return;
+  observer = new ResizeObserver(() => {
+    void scrollToBottom();
+  });
+  observer.observe(element);
+});
+
+onUnmounted(() => {
+  observer?.disconnect();
+  observer = null;
+});
 </script>
 
 <template>
   <div class="logbox fill">
     <div class="log-head">
       <span>执行日志</span>
+      <span class="faint log-hint">拖动上沿可调日志区的高度</span>
+      <span class="grow" />
       <span class="btn-group">
         <button type="button" class="btn mini" @click="emit('copy')">复制</button>
         <button type="button" class="btn mini" @click="emit('clear')">清空</button>

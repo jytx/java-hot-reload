@@ -166,7 +166,7 @@ export const createMockLedger = (now: number): LedgerRecord[] => [
     projectId: MOCK_PROJECT_ID,
     projectName: 'DemoProject',
     moduleDir: 'demo-order',
-    className: 'com.example.demo.order.service.SaleOrderService',
+    classNames: ['com.example.demo.order.service.SaleOrderService'],
     classFiles: classFileNamesOf('SaleOrderService'),
     nodes: [
       nodeResult(MOCK_SERVER_IDS.test1, "192.168.1.101", 31012, 'ok', 'retransform success, size: 3, classes:'),
@@ -177,6 +177,22 @@ export const createMockLedger = (now: number): LedgerRecord[] => [
     ],
     durationMs: 38000,
     released: false,
+    // 这条记了差异：台账里能展开看「这次改了什么」
+    diffs: [
+      {
+        className: 'com.example.demo.order.service.SaleOrderService',
+        serverId: MOCK_SERVER_IDS.test1,
+        serverName: '192.168.1.101',
+        pid: 31012,
+        error: null,
+        lines: [
+          { change: 'context', lineNumber: 42, text: '    public long calcAmount(Long orderId) {' },
+          { change: 'del', lineNumber: 43, text: '        return basePrice;' },
+          { change: 'add', lineNumber: 43, text: '        return basePrice * discount;' },
+          { change: 'context', lineNumber: 44, text: '    }' },
+        ],
+      },
+    ],
   },
   {
     id: 'ledger-2',
@@ -184,7 +200,7 @@ export const createMockLedger = (now: number): LedgerRecord[] => [
     projectId: MOCK_PROJECT_ID,
     projectName: 'DemoProject',
     moduleDir: 'demo-base',
-    className: 'com.example.base.menu.service.MenuService',
+    classNames: ['com.example.base.menu.service.MenuService'],
     classFiles: classFileNamesOf('MenuService'),
     nodes: [
       nodeResult(MOCK_SERVER_IDS.test1, "192.168.1.101", 22031, 'ok', 'retransform success, size: 2, classes:'),
@@ -192,6 +208,7 @@ export const createMockLedger = (now: number): LedgerRecord[] => [
     ],
     durationMs: 12000,
     released: false,
+    diffs: [],
   },
   {
     id: 'ledger-3',
@@ -199,7 +216,7 @@ export const createMockLedger = (now: number): LedgerRecord[] => [
     projectId: MOCK_PROJECT_ID,
     projectName: 'DemoProject',
     moduleDir: 'demo-order',
-    className: 'com.example.demo.order.dao.OrderMapper',
+    classNames: ['com.example.demo.order.dao.OrderMapper'],
     classFiles: classFileNamesOf('OrderMapper'),
     nodes: [
       nodeResult(MOCK_SERVER_IDS.test1, "192.168.1.101", 31012, 'ok', 'retransform success, size: 1, classes:'),
@@ -209,5 +226,6 @@ export const createMockLedger = (now: number): LedgerRecord[] => [
     ],
     durationMs: 9000,
     released: true,
+    diffs: [],
   },
 ];

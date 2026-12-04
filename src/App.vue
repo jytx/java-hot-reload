@@ -28,6 +28,12 @@ const PanelError = {
     h('div', { class: 'panel' }, [h('p', { class: 'empty' }, PANEL_LOAD_ERROR)]),
 };
 
+/** 加载中的占位：chunk 还没到时给个说法，别白屏 */
+const PanelLoading = {
+  setup: () => () =>
+    h('div', { class: 'panel' }, [h('p', { class: 'empty' }, '加载中…')]),
+};
+
 /**
  * 造一个页根组件的异步加载器
  * @param {() => Promise<unknown>} loader - 动态 import
@@ -38,6 +44,10 @@ const asyncPanel = (loader: () => Promise<unknown>): Component =>
     loader: loader as () => Promise<Component>,
     // 加载失败时渲染提示，不重试：重试也拿不到，只会刷控制台
     errorComponent: PanelError,
+    // 加载超过 200ms 才显示提示：chunk 很快就到，一闪而过反而晃眼
+    loadingComponent: PanelLoading,
+    delay: 200,
+    timeout: 15000,
     onError: (error, _retry, fail) => {
       console.error('[java-hot-reload] 页签组件加载失败', error);
       fail();
@@ -61,9 +71,29 @@ const PANELS: Record<TabId, Component> = {
 
 const { tab, goTo } = useNav();
 
+/**
+ * 空闲时把五个页签的 chunk 都预取下来
+ *
+ * 页签是动态导入的：第一次点开某个页签要等 chunk 加载完才显示（开发服务器下还要现编译一遍，
+ * 更慢）。预取之后用户点开就是秒开，不用等。
+ */
+const prefetchPanels = (): void => {
+  const load = (): void => {
+    void import('./components/hot/HotPanel.vue');
+    void import('./components/ledger/LedgerPanel.vue');
+    void import('./components/servers/ServersPanel.vue');
+    void import('./components/project/ProjectsPanel.vue');
+    void import('./components/arthas/ArthasPanel.vue');
+  };
+  // 空闲时再预取：别跟首屏渲染抢主线程
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(load);
+  else setTimeout(load, 300);
+};
+
 // 进入时调整窗口高度；经 hot-client 调用，宿主不可用（浏览器里直接打开页面）时无事发生
 onMounted(() => {
   setExpendHeight(WINDOW_HEIGHT);
+  prefetchPanels();
 });
 </script>
 

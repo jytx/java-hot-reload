@@ -8,11 +8,12 @@ import {
   identifyTarget,
   isJavaFilePath,
   matchProject,
+  moduleUnboundNoticeOf,
   normalizeModuleDir,
   normalizePath,
   parseJavaFileIn,
-} from '../../src/core/java-path';
-import { makeModule, makeProject } from '../helpers';
+} from '../../../src/core/java/path';
+import { makeModule, makeProject } from '../../helpers';
 
 /** DemoProject 工程的根目录与示例文件 */
 const ROOT = '/Users/dev/code/demo-project';
@@ -180,25 +181,34 @@ describe('bindingKeyOf', () => {
     const before = bindingKeyOf({
       project: makeProject({ id: 'p1' }),
       module: makeModule({ moduleDir: 'demo-order', processPattern: 'java.*demo-order', serverIds: ['s1'] }),
-      className: 'com.x.A',
-      moduleName: 'demo-order',
     });
     expect(
       bindingKeyOf({
         project: makeProject({ id: 'p1', mvnPath: '/other/mvn' }),
         module: makeModule({ moduleDir: 'demo-order', processPattern: 'java.*demo-order', serverIds: ['s1'] }),
-        className: 'com.x.A',
-        moduleName: 'demo-order',
       }),
     ).toBe(before);
     expect(
       bindingKeyOf({
         project: makeProject({ id: 'p1' }),
         module: makeModule({ moduleDir: 'demo-order', processPattern: 'java.*demo-order', serverIds: ['s1', 's2'] }),
-        className: 'com.x.A',
-        moduleName: 'demo-order',
       }),
     ).not.toBe(before);
-    expect(bindingKeyOf({ project: null, module: null, className: '', moduleName: 'demo-order' })).toBe('');
+    expect(bindingKeyOf({ project: null, module: null })).toBe('');
+  });
+});
+
+describe('moduleUnboundNoticeOf', () => {
+  it('模块没绑定时点出模块与项目的名字', () => {
+    const project = makeProject({ name: 'DemoProject' });
+    const notice = moduleUnboundNoticeOf({ project, moduleName: 'demo-order' });
+    expect(notice).toContain('demo-order');
+    expect(notice).toContain('DemoProject');
+    // 与 identifyTarget 给出的提示是同一句
+    expect(
+      identifyTarget('/Users/dev/code/demo-project/demo-order/src/main/java/com/x/A.java', [
+        { ...project, modules: [] },
+      ]),
+    ).toMatchObject({ ok: true, notice });
   });
 });

@@ -1,9 +1,12 @@
 <script setup lang="ts">
 /**
- * @file 热更新页步骤 ②：目标节点（各服务器一行，下面列出匹配到的进程）
+ * @file 热更新页步骤 ②：目标节点（先列服务器，勾选哪台才探测哪台）
  *
- * 每台服务器一行：勾选框 + 名称 + 生产环境标记 + 连接状态 + 环境信息；
- * 下面每个匹配到的进程一行：勾选框 + PID + 属主 + 命令行 + 启动时间 + 执行状态。
+ * 选完文件不会自动去连服务器：先把模块绑定的服务器列出来（那是本地配置，不用连），
+ * 用户勾选哪台才探测哪台 —— 大多数时候只想动生产那几台，没必要每回都把所有机器连一遍。
+ *
+ * 每台服务器一行：勾选框 + 名称 + 环境标记 + 探测状态 + 环境信息；
+ * 探测之后，下面每个匹配到的进程一行：勾选框 + PID + 属主 + 命令行 + 启动时间 + 执行状态。
  * 没匹配到目标进程时，把该机上的 java 进程列出来，方便用户回去改进程特征。
  *
  * 节点行里的命令行是截断的（启动参数动辄上千字），点节点行可以打开详情弹窗，
@@ -16,18 +19,20 @@ import type { ServerConfig } from '../../types/config';
 import type { ProbeProcess } from '../../types/probe';
 import type { HotNode, ServerProbe } from './hot-rules';
 import { formatNodeState, formatStartedAt, nodeStateToneOf, serverStateOf } from './hot-format';
-import NodeDetailDialog from './NodeDetailDialog.vue';
+import NodeDetailDialog from './dialogs/NodeDetailDialog.vue';
 
 /** 组件的属性 */
 export interface NodePickerProps {
   /** 是否已经选择 Java 文件；未选时与确实无服务器是两种不同空态 */
   readonly hasFile: boolean;
-  /** 各服务器的探测结果 */
+  /** 模块绑定的服务器（还没探测的也在列里） */
+  readonly servers: readonly ServerConfig[];
+  /** 用户勾选、要探测并纳入热更的服务器 id */
+  readonly selectedServerIds: readonly string[];
+  /** 各服务器的探测结果（只含已探测的服务器） */
   readonly probes: readonly ServerProbe[];
   /** 目标节点 */
   readonly nodes: readonly HotNode[];
-  /** 全部服务器（取名称与环境标记） */
-  readonly servers: readonly ServerConfig[];
   /** 是否正在探测 */
   readonly probing: boolean;
   /** 是否锁定节点勾选（探测或执行期间） */
@@ -48,12 +53,20 @@ const emit = defineEmits<{
 const detailNode = ref<HotNode | null>(null);
 
 /**
+ * 某台服务器的探测结果
+ * @param serverId - 服务器 id
+ * @returns 探测结果；还没探测过是 undefined
+ */
+const probeOf = (serverId: string): ServerProbe | undefined =>
+  props.probes.find((item) => item.serverId === serverId);
+
+/**
  * 某台服务器上其它没被选中的 java 进程：进程特征写窄了时，靠它看出漏了谁
  * @param serverId - 服务器 id
  * @returns 进程列表
  */
 const siblingProcessesOf = (serverId: string): ProbeProcess[] => {
-  const probe = props.probes.find((item) => item.serverId === serverId);
+  const probe = probeOf(serverId);
   if (probe === undefined) return [];
   const picked = new Set(nodesOf(serverId).map((node) => node.target.pid));
   return probe.processes.filter((proc) => !picked.has(proc.pid));
@@ -80,14 +93,6 @@ watch(
 );
 
 /**
- * 某台服务器的配置
- * @param serverId - 服务器 id
- * @returns 服务器配置；找不到时为 null
- */
-const serverOf = (serverId: string): ServerConfig | null =>
-  props.servers.find((server) => server.id === serverId) ?? null;
-
-/**
  * 某台服务器下的节点
  * @param serverId - 服务器 id
  * @returns 节点列表
@@ -96,22 +101,19 @@ const nodesOf = (serverId: string): HotNode[] =>
   props.nodes.filter((node) => node.target.serverId === serverId);
 
 /**
- * 某台服务器下的节点是否全部勾选
+ * 某台服务器是否已被勾选（勾上才探测它，也才纳入本次热更）
  * @param serverId - 服务器 id
- * @returns 是否全部勾上
+ * @returns 是否勾选
  */
-const allCheckedOf = (serverId: string): boolean => {
-  const related = nodesOf(serverId);
-  return related.length > 0 && related.every((node) => node.selected);
-};
+const isCheckedOf = (serverId: string): boolean => props.selectedServerIds.includes(serverId);
 
 /**
  * 某台服务器的环境摘要（Arthas 与 Java 版本）
  * @param probe - 探测结果
  * @returns 摘要文字
  */
-const envSummaryOf = (probe: ServerProbe): string => {
-  if (probe.status !== 'ok' || probe.env === null) return '';
+const envSummaryOf = (probe: ServerProbe | undefined): string => {
+  if (probe === undefined || probe.status !== 'ok' || probe.env === null) return '';
   const env = probe.env;
   const arthas = env.arthasVersions.length === 0 ? '未装 Arthas' : `Arthas ${env.arthasVersions.join('、')}`;
   const java = env.javaVersion === null ? 'Java 未知' : `Java ${env.javaVersion}`;
@@ -133,43 +135,44 @@ const nodeCount = computed(() => props.nodes.length);
 const emptyText = computed((): string => {
   if (props.probing) return '正在探测目标进程…';
   if (!props.hasFile) return '尚未选择文件';
-  return '还没有可探测的服务器';
+  if (props.servers.length === 0) return '还没有可探测的服务器';
+  return '勾选要热更的服务器，勾上就会自动探测';
 });
 </script>
 
 <template>
-  <div v-if="props.probes.length === 0" class="card center">
+  <div v-if="props.servers.length === 0" class="card center">
     {{ emptyText }}
   </div>
 
   <div v-else class="card nodes">
-    <template v-for="probe in props.probes" :key="probe.serverId">
+    <template v-for="server in props.servers" :key="server.id">
       <!-- 服务器行 -->
-      <div class="srv" :data-server-id="probe.serverId">
+      <div class="srv" :data-server-id="server.id">
         <label class="check">
           <input
             type="checkbox"
-            :checked="allCheckedOf(probe.serverId)"
-            :disabled="props.disabled || nodesOf(probe.serverId).length === 0"
-            @change="emit('toggleServer', probe.serverId)"
+            :checked="isCheckedOf(server.id)"
+            :disabled="props.disabled"
+            @change="emit('toggleServer', server.id)"
           />
-          <span class="ellipsis">{{ serverOf(probe.serverId)?.name ?? probe.serverId }}</span>
-          <span v-if="serverOf(probe.serverId)?.env === 'prod'" class="badge danger">生产环境</span>
+          <span class="ellipsis">{{ server.name }}</span>
+          <span v-if="server.env" class="badge">{{ server.env }}</span>
         </label>
-        <span v-if="probe.status === 'error'" class="danger-text ellipsis">
-          连接失败：{{ probe.error }}
+        <span v-if="probeOf(server.id)?.status === 'error'" class="danger-text ellipsis">
+          连接失败：{{ probeOf(server.id)?.error }}
         </span>
-        <span v-else-if="hasResultOf(probe.serverId)" class="badge" :class="serverStateOf(nodesOf(probe.serverId)).tone">
-          {{ serverStateOf(nodesOf(probe.serverId)).label }}
+        <span v-else-if="hasResultOf(server.id)" class="badge" :class="serverStateOf(nodesOf(server.id)).tone">
+          {{ serverStateOf(nodesOf(server.id)).label }}
         </span>
-        <span v-else-if="probe.status === 'pending'" class="muted">正在探测…</span>
+        <span v-else-if="probeOf(server.id) === undefined" class="muted">未探测</span>
         <span v-else class="ok-text">连接正常</span>
-        <span class="muted ellipsis">{{ envSummaryOf(probe) }}</span>
+        <span class="muted ellipsis">{{ envSummaryOf(probeOf(server.id)) }}</span>
       </div>
 
-      <!-- 节点行 -->
+      <!-- 节点行：探测出目标进程后才列出来 -->
       <div
-        v-for="node in nodesOf(probe.serverId)"
+        v-for="node in nodesOf(server.id)"
         :key="node.target.pid"
         class="node node-clickable"
         :data-pid="node.target.pid"
@@ -202,9 +205,9 @@ const emptyText = computed((): string => {
       </div>
 
       <!-- 没匹配到目标进程时，列出该机的 java 进程，帮用户回去改进程特征 -->
-      <div v-if="nodesOf(probe.serverId).length === 0 && probe.processes.length > 0" class="proc-list">
+      <div v-if="nodesOf(server.id).length === 0 && (probeOf(server.id)?.processes.length ?? 0) > 0" class="proc-list">
         <div class="proc-list-title">该机的 java 进程（进程特征没匹配上，可据此修正）</div>
-        <div v-for="proc in probe.processes" :key="proc.pid" class="proc-list-item">
+        <div v-for="proc in probeOf(server.id)?.processes ?? []" :key="proc.pid" class="proc-list-item">
           <span class="proc-list-pid">{{ proc.pid }}</span>
           <span>{{ proc.user }}</span>
           <span class="proc-list-cmd" :title="proc.command">{{ proc.command }}</span>
@@ -213,8 +216,8 @@ const emptyText = computed((): string => {
     </template>
   </div>
 
-  <p v-if="nodeCount === 0 && props.probes.length > 0" class="faint">
-    没有匹配到目标进程，请检查项目页的进程特征
+  <p v-if="nodeCount === 0 && props.servers.length > 0" class="faint">
+    勾选上面的服务器就会自动探测，匹配到的目标进程列在这里
   </p>
 
   <!-- 节点详情：把命令行等原始信息完整摊开，便于判断程序找到的节点对不对 -->

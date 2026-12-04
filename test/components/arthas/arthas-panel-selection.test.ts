@@ -58,8 +58,8 @@ describe('Arthas 页的勾选状态', () => {
   });
 });
 
-describe('Arthas 页的生产环境确认', () => {
-  it('推送目标里有生产服务器时先弹确认框，确认后才推送', async () => {
+describe('Arthas 页的推送前确认', () => {
+  it('推送目标里有开了提交前对比的服务器时先弹确认框，确认后才推送', async () => {
     setupHost([...SERVERS, PROD_SERVER]);
     const wrapper = await mountPanel();
 
@@ -94,7 +94,7 @@ describe('Arthas 页的生产环境确认', () => {
     wrapper.unmount();
   });
 
-  it('目标里没有生产服务器时直接推送，不弹确认框', async () => {
+  it('目标里没有需要确认的服务器时直接推送，不弹确认框', async () => {
     const wrapper = await mountPanel();
 
     await wrapper.find('#arthas-push').trigger('click');
@@ -105,11 +105,14 @@ describe('Arthas 页的生产环境确认', () => {
     wrapper.unmount();
   });
 
-  it('生产环境的服务器在列表里有标记', async () => {
+  it('需要先确认的服务器：行上不挂徽标（服务器页签已经标过），推送区说明白在哪确认', async () => {
     setupHost([...SERVERS, PROD_SERVER]);
     const wrapper = await mountPanel();
 
-    expect(wrapper.findAll('.push-row')[2].text()).toContain('生产环境');
+    // 行上不再重复标记
+    expect(wrapper.findAll('.push-row')[2].text()).not.toContain('需确认');
+    // 但推送区说清楚：点「推送并安装」会先弹确认框
+    expect(wrapper.find('.form-hint').text()).toContain('会先弹确认框');
     wrapper.unmount();
   });
 });

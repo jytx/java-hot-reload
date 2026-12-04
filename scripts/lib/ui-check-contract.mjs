@@ -18,7 +18,9 @@ import { fileURLToPath } from 'node:url';
 /** @typedef {{ readonly data: string }} ScreenshotResult */
 
 // ---- 场景脚本里写的步骤（作者视角）----
-/** @typedef {{ readonly kind: 'open', readonly query: Record<string, string> }} OpenStep */
+/** open 步骤的 query：值是字符串；同一个参数要给多个值时（如假宿主 pick 参数表示多选的文件）用字符串数组 */
+/** @typedef {Record<string, string | readonly string[]>} OpenQuery */
+/** @typedef {{ readonly kind: 'open', readonly query: OpenQuery }} OpenStep */
 /** @typedef {{ readonly kind: 'click', readonly selector: string }} ClickStep */
 /** @typedef {{ readonly kind: 'type', readonly selector: string, readonly text: string }} TypeStep */
 /** @typedef {{ readonly kind: 'waitFor', readonly selector: string, readonly state: 'visible' | 'hidden', readonly timeoutMs?: number }} WaitForInput */
@@ -28,13 +30,14 @@ import { fileURLToPath } from 'node:url';
 /** @typedef {{ readonly kind: 'key', readonly key: string }} KeyStep */
 /** @typedef {{ readonly kind: 'select', readonly selector: string, readonly value: string }} SelectStep */
 /** @typedef {{ readonly kind: 'drop', readonly selector: string, readonly files: string[] }} DropStep */
-/** @typedef {OpenStep | ClickStep | TypeStep | WaitForInput | WaitMsStep | AssertInput | ShotStep | KeyStep | SelectStep | DropStep} RawStep */
+/** @typedef {{ readonly kind: 'drag', readonly selector: string, readonly dy: number }} DragStep */
+/** @typedef {OpenStep | ClickStep | TypeStep | WaitForInput | WaitMsStep | AssertInput | ShotStep | KeyStep | SelectStep | DropStep | DragStep} RawStep */
 
 // ---- 规范化之后的一步（执行视角）----
 /** @typedef {{ readonly kind: 'waitForVisible' | 'waitForHidden', readonly selector: string, readonly timeoutMs: number }} WaitForStep */
 /** @typedef {{ readonly kind: 'assertExist', readonly selector: string }} AssertExistStep */
 /** @typedef {{ readonly kind: 'assertText', readonly selector: string, readonly text: string }} AssertTextStep */
-/** @typedef {OpenStep | ClickStep | TypeStep | WaitForStep | WaitMsStep | AssertExistStep | AssertTextStep | ShotStep | KeyStep | SelectStep | DropStep} Step */
+/** @typedef {OpenStep | ClickStep | TypeStep | WaitForStep | WaitMsStep | AssertExistStep | AssertTextStep | ShotStep | KeyStep | SelectStep | DropStep | DragStep} Step */
 
 /** @typedef {{ readonly cdp: CdpClient, readonly shotDir: string, readonly collector: ErrorCollector }} PageContext 执行步骤时要用的东西 */
 /** @typedef {{ readonly step: string, readonly reason: string }} StepFailure 哪一步、什么错误 */
@@ -52,22 +55,30 @@ export const DEFAULT_WAIT_MS = 5000;
 const ALLOWED_FIELDS = {
   open: ['query'], click: ['selector'], type: ['selector', 'text'],
   waitFor: ['selector', 'state', 'timeoutMs?'], waitMs: ['ms'], assert: ['selector', 'text?'], shot: ['file'],
-  key: ['key'], select: ['selector', 'value'], drop: ['selector', 'files'],
+  key: ['key'], select: ['selector', 'value'], drop: ['selector', 'files'], drag: ['selector', 'dy'],
 };
 /** @typedef {keyof typeof ALLOWED_FIELDS} RawKind */
 /** 字段名 → typeof 的结果 */
 /** @type {Record<string, string>} */
-const FIELD_TYPES = { query: 'object', selector: 'string', text: 'string', state: 'string', timeoutMs: 'number', ms: 'number', file: 'string', key: 'string', value: 'string', files: 'array' };
+const FIELD_TYPES = { query: 'object', selector: 'string', text: 'string', state: 'string', timeoutMs: 'number', ms: 'number', file: 'string', key: 'string', value: 'string', files: 'array', dy: 'number' };
 
 /** @param {unknown} kind @returns {kind is RawKind} */
 const isRawKind = (kind) => typeof kind === 'string' && kind in ALLOWED_FIELDS;
 const isPositive = (/** @type {unknown} */ value) => typeof value === 'number' && Number.isFinite(value) && value > 0;
 export const clip = (/** @type {string} */ text) => (text.length > 120 ? `${text.slice(0, 120)}…` : text);
 
-/** 开发服务器页面的地址：query 原样拼成查询串，键的书写顺序就是地址里的顺序 */
-export const buildUrl = (/** @type {Record<string, string>} */ query) => {
-  const search = new URLSearchParams(query).toString();
-  return search === '' ? `${DEV_ORIGIN}/` : `${DEV_ORIGIN}/?${search}`;
+/** query 的值合不合法：字符串，或者非空且全是字符串的数组 */
+const isOpenQueryValue = (/** @type {unknown} */ value) =>
+  typeof value === 'string' ||
+  (Array.isArray(value) && value.length > 0 && value.every((/** @type {unknown} */ item) => typeof item === 'string'));
+
+/** 开发服务器页面的地址：query 原样拼成查询串，键的书写顺序就是地址里的顺序；数组值的每个元素各占一个同名参数 */
+export const buildUrl = (/** @type {OpenQuery} */ query) => {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    for (const item of typeof value === 'string' ? [value] : value) search.append(key, item);
+  }
+  return search.toString() === '' ? `${DEV_ORIGIN}/` : `${DEV_ORIGIN}/?${search.toString()}`;
 };
 
 /**
@@ -80,8 +91,10 @@ const canonicalStep = (/** @type {Record<string, unknown>} */ record, /** @type 
   switch (kind) {
     case 'open': {
       const query = /** @type {Record<string, unknown>} */ (record.query);
-      if (Object.values(query).some((value) => typeof value !== 'string')) throw bad('的 query 的键值必须都是字符串');
-      return { kind, query: /** @type {Record<string, string>} */ ({ ...query }) };
+      if (Object.values(query).some((value) => !isOpenQueryValue(value))) {
+        throw bad('的 query 的键值必须都是字符串，或非空的字符串数组（同一个参数给多个值）');
+      }
+      return { kind, query: /** @type {OpenQuery} */ ({ ...query }) };
     }
     case 'click': return { kind, selector };
     case 'type': return { kind, selector, text: String(record.text) };
@@ -109,6 +122,11 @@ const canonicalStep = (/** @type {Record<string, unknown>} */ record, /** @type 
       const files = record.files;
       if (!Array.isArray(files) || files.some((item) => typeof item !== 'string')) throw bad('的 files 必须是字符串数组');
       return { kind, selector, files: /** @type {string[]} */ ([...files]) };
+    }
+    case 'drag': {
+      const dy = Number(record.dy);
+      if (!Number.isFinite(dy) || dy === 0) throw bad('的 dy 必须是非零数字（向上拖用负数）');
+      return { kind, selector, dy };
     }
   }
 };

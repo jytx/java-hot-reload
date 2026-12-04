@@ -5,6 +5,7 @@
  * 校验用骨架提供的 src/core/validation.ts 的 validateServer（同一份规则，各页一致）；
  * 测试连接经 src/services/hot-client.ts 调宿主的 testConnection，组件不直接碰 window.services。
  * 表单数据是编辑副本：ServerConfig 全是基元字段，浅拷贝即深拷贝，与列表里的原数据互不影响。
+ * 「热更新」那一节在 ServerHotSection.vue 里。
  */
 import { computed, ref, watch } from 'vue';
 import type { AuthType, ServerConfig } from '../../types/config';
@@ -15,6 +16,7 @@ import { useConfig } from '../../composables/useConfig';
 import { duplicateEndpointOf, fingerprintOf } from './server-view';
 import { testConnectionTextOf } from './probe-view';
 import { useServerActions } from './useServerActions';
+import ServerHotSection from './ServerHotSection.vue';
 
 const props = defineProps<{
   /** 表单初始值：新增时是空表单，编辑时是被编辑服务器的一份副本 */
@@ -225,82 +227,7 @@ const runTest = async (): Promise<void> => {
     </fieldset>
 
     <!-- 第二节：热更新（远端路径与版本） -->
-    <fieldset class="fsection">
-      <legend>热更新</legend>
-      <div class="fgrid">
-        <div class="field">
-          <span class="field-label">环境</span>
-          <span class="radio-row">
-            <label class="radio">
-              <input type="radio" value="test" :checked="form.env === 'test'" @change="form.env = 'test'" />测试
-            </label>
-            <label class="radio">
-              <input type="radio" value="prod" :checked="form.env === 'prod'" @change="form.env = 'prod'"
-                />生产（执行前二次确认）
-            </label>
-          </span>
-        </div>
-        <label class="field">
-          <span class="field-label">启动 boot 的 java</span>
-          <input v-model.trim="form.javaPath" class="inp" data-field="javaPath" placeholder="java" />
-        </label>
-        <label class="field">
-          <span class="field-label">arthas-boot.jar</span>
-          <input
-            v-model.trim="form.bootJarPath"
-            class="inp mono"
-            data-field="bootJarPath"
-            placeholder="/app/arthas/arthas-boot.jar"
-          />
-        </label>
-        <div class="field">
-          <span class="field-label">一并更新 boot jar</span>
-          <span class="radio-row">
-            <label class="radio">
-              <input type="checkbox" v-model="form.updateBootJar" data-field="updateBootJar" />
-              推送时用新包里的 arthas-boot.jar 覆盖上面的路径
-            </label>
-          </span>
-        </div>
-        <label class="field">
-          <span class="field-label">使用版本</span>
-          <input
-            v-model.trim="form.arthasVersion"
-            class="inp"
-            data-field="arthasVersion"
-            list="arthas-version-candidates"
-            placeholder="留空＝自动取 ~/.arthas/lib 下最高版本"
-          />
-        </label>
-        <label class="field">
-          <span class="field-label">class 上传目录</span>
-          <input
-            v-model.trim="form.remoteWorkDir"
-            class="inp mono"
-            data-field="remoteWorkDir"
-            placeholder="/tmp/hotdeploy"
-          />
-        </label>
-      </div>
-      <!-- 使用版本的候选项：这台机器已装的版本（探测过才有）；没装过的版本仍可手填 -->
-      <datalist id="arthas-version-candidates">
-        <option v-for="version in installedVersions" :key="version" :value="version" />
-      </datalist>
-      <p class="form-hint" data-role="version-hint">
-        {{
-          installedVersions.length > 0
-            ? `这台服务器已装：${installedVersions.join('、')}；留空＝自动取已装的最高版本`
-            : '留空＝自动取 ~/.arthas/lib 下最高版本；指定版本必须形如 3.7.3'
-        }}
-      </p>
-      <!-- 「一并更新 boot jar」的影响：它是共用文件，且必须与库同大版本 -->
-      <p class="form-hint" data-role="update-boot-jar-hint">
-        默认不更新：boot jar 常被同一台机器上的多个节点共用，覆盖会影响所有节点；
-        而且库与 boot jar 必须同一个大版本（3.x 的 boot 只认 3.x 的库）。
-        开启后推送会用新包里的 arthas-boot.jar 覆盖它，覆盖前自动备份成「.bak-时间戳」，
-        两个文件内容完全相同时不覆盖。
-      </p>
-    </fieldset>
+    <ServerHotSection :form="form" :installed-versions="installedVersions" />
 
     <p class="form-notice">服务器密码以明文保存在 ZTools 本地数据库，请勿在共用设备使用。</p>
 

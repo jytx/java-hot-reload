@@ -10,7 +10,8 @@ import {
   arthasBootCommand,
   bashCommand,
   decompileCommand,
-  jadCommand,
+  dumpCommand,
+  findDumpedCommand,
   listVersionsCommand,
   probeCommand,
   retransformCommand,
@@ -92,14 +93,21 @@ describe('arthasBootCommand', () => {
 });
 
 describe('Arthas 子命令', () => {
-  it('sc / jad / retransform', () => {
+  it('sc / dump / retransform', () => {
     expect(scCommand('demo.MathGame')).toBe('sc -d demo.MathGame');
-    expect(jadCommand('70dea4e', 'demo.MathGame')).toBe(
-      'jad -c 70dea4e --source-only --lineNumber false demo.MathGame',
+    expect(dumpCommand('70dea4e', 'demo.MathGame', '/tmp/hr-dump-1')).toBe(
+      "dump -c 70dea4e -d '/tmp/hr-dump-1' demo.MathGame",
     );
     expect(retransformCommand('70dea4e', ['/tmp/x/A.class', '/tmp/x/A$1.class'])).toBe(
       "retransform -c 70dea4e '/tmp/x/A.class' '/tmp/x/A$1.class'",
     );
+  });
+
+  it('dump 的落盘目录带单引号：Arthas 按空白切分命令，带空格的目录不能被拆开；内部类的 $ 原样保留', () => {
+    expect(dumpCommand('70dea4e', 'demo.A$1', '/tmp/hot deploy/hr-dump-1')).toBe(
+      "dump -c 70dea4e -d '/tmp/hot deploy/hr-dump-1' demo.A$1",
+    );
+    expect(() => dumpCommand('70dea4e', 'demo.A', "/tmp/it's/x")).toThrow('无法安全表达');
   });
 
   it('retransform 的每个路径都带单引号：Arthas 按空白切分命令，带空格的上传目录不能被拆开', () => {
@@ -118,22 +126,22 @@ describe('Arthas 子命令', () => {
 });
 
 describe('decompileCommand', () => {
-  it('classpath 里的 HOME 由远端 bash 展开，版本与目录走参数位', () => {
+  it('classpath 里的 HOME 由远端 bash 展开，版本与目录走参数位；临时目录也建在上传目录下', () => {
     const command = decompileCommand({
       javaPath: 'java',
       version: '3.7.3',
       remoteDir: '/tmp/hotdeploy/A-1',
-      classFilePath: '/tmp/hotdeploy/A-1/A.class',
+      classFilePath: '/tmp/hr-dump-1/sun.misc.Launcher$AppClassLoader-70dea4e/demo/A.class',
       timeoutSeconds: ARTHAS_TIMEOUT_SECONDS,
     });
     expect(command).toContain('"$HOME/.arthas/lib/$3/arthas/arthas-core.jar:$4"');
-    expect(command).toContain('HrDecompile "$5"');
+    expect(command).toContain('HrDecompile "$5" "$4"');
     expect(command).toContain("'3.7.3'");
     expect(command).toContain("'/tmp/hotdeploy/A-1'");
-    expect(command).toContain("'/tmp/hotdeploy/A-1/A.class'");
+    expect(command).toContain("'/tmp/hr-dump-1/sun.misc.Launcher$AppClassLoader-70dea4e/demo/A.class'");
   });
 
-  it('独立反编译的 JVM 同样以 UTF-8 输出：与 jad 两侧一致，中文才不会被报成差异或被掩盖', () => {
+  it('独立反编译的 JVM 同样以 UTF-8 输出：两端都走这一条命令，中文才不会被报成差异或被掩盖', () => {
     const command = decompileCommand({
       javaPath: 'java',
       version: '3.7.3',
@@ -142,6 +150,14 @@ describe('decompileCommand', () => {
       timeoutSeconds: ARTHAS_TIMEOUT_SECONDS,
     });
     expect(command).toContain('"$2" -Dfile.encoding=UTF-8 -cp ');
+  });
+});
+
+describe('findDumpedCommand', () => {
+  it('按相对路径到落盘目录里找，目录与相对路径都走参数位（内部类的 $ 不会被展开）', () => {
+    expect(findDumpedCommand('/tmp/hr-dump-1', 'demo/A$1.class')).toBe(
+      `bash -c 'find "$1" -type f -path "*/$2" | head -n 1' hr '/tmp/hr-dump-1' 'demo/A$1.class'`,
+    );
   });
 });
 

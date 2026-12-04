@@ -10,7 +10,8 @@
  * 各单元把自己的场景放在自己的子目录下，避免 test/ui/ 下几十个文件挤在一起、几个组抢同一个文件名。
  *
  * 步骤契约（场景脚本用 export default […] 或 export const steps = […] 导出；第 1 步必须是 open）：
- *   { kind: 'open', query: { tab?: string, scenario?: string, … } }   打开 http://127.0.0.1:3103/?<query>，等到 load 事件
+ *   { kind: 'open', query: { tab?: string, scenario?: string, … } }   打开 http://127.0.0.1:3103/?<query>，等到 load 事件。
+ *                                            同一个参数要给多个值时（如 pick 表示多选的文件）写成字符串数组
  *   { kind: 'click', selector }              先等元素可见，再在元素中心发真实的鼠标点击
  *   { kind: 'type', selector, text }        先等元素可见，聚焦并全选后输入（即替换原内容）
  *   { kind: 'waitFor', selector, state: 'visible' | 'hidden', timeoutMs? }   等元素出现 / 消失，timeoutMs 默认 5000

@@ -11,8 +11,8 @@ import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   decompileClass,
+  dumpRunningClass,
   fetchClassLoaderHash,
-  jadSource,
   probe,
   retransformClass,
   runArthasCommand,
@@ -126,53 +126,56 @@ describe('retransformClass', () => {
   });
 });
 
-describe('jadSource 与 decompileClass', () => {
-  it('jad：取内存里正在运行的源码', async () => {
-    fakeSsh.respond = (): CommandReply => ({ stdout: sample('09-jad-source-only-raw.txt'), stderr: '', code: 0 });
+describe('dumpRunningClass 与 decompileClass', () => {
+  /** dump 的落盘目录 */
+  const DUMP_DIR = '/tmp/hr-dump-1';
+
+  /** 落盘位置：<目录>/<ClassLoader 类名>-<hash>/<相对路径> */
+  const DUMPED_PATH = `${DUMP_DIR}/sun.misc.Launcher$AppClassLoader-70dea4e/demo/MathGame.class`;
+
+  /** find 命令的关键片段：按相对路径到落盘目录里找文件 */
+  const FIND = ' -type f -path ';
+
+  it('dump：返回 find 找到的落盘文件路径', async () => {
+    fakeSsh.respond = (command) =>
+      command.includes(FIND)
+        ? { stdout: `${DUMPED_PATH}\n`, stderr: '', code: 0 }
+        : { stdout: sample('10-dump-success-raw.txt'), stderr: '', code: 0 };
     const client = makeDirectClient(fakeSsh);
-    const source = await jadSource(client, TARGET, 'demo.MathGame', '70dea4e');
-    expect(source).toContain('public class MathGame {');
-    expect(source).not.toContain('[arthas@93015]$');
+    const path = await dumpRunningClass(client, TARGET, 'demo.MathGame', '70dea4e', DUMP_DIR);
+    expect(path).toBe(DUMPED_PATH);
+    // dump 命令带上 hash、落盘目录与类名（Arthas 命令在参数位里，命令内的单引号被转义成 '\''）
+    expect(fakeSsh.commands[0]).toContain('dump -c 70dea4e -d');
+    expect(fakeSsh.commands[0]).toContain(DUMP_DIR);
+    expect(fakeSsh.commands[0]).toContain('demo.MathGame');
+    // 找文件按相对路径找，不去解析被终端折行的 LOCATION 列
+    expect(fakeSsh.commands[1]).toContain(`'demo/MathGame.class'`);
   });
 
-  /**
-   * 造一段「jad 失败」的 arthas-boot 输出：回显行后紧跟失败提示（退出码仍是 0）
-   * 提示文案取自 Arthas 3.7.3 的 JadCommand
-   * @param notice - jad 打印的失败提示
-   * @returns 完整输出
-   */
-  const jadFailureOutput = (notice: string): string =>
-    [
-      '[arthas@93015]$ jad -c 70dea4e --source-only --lineNumber false demo.MathGame | plaintext',
-      notice,
-      'Affect(row-cnt:1) cost in 123 ms.',
-      '[arthas@93015]$ ',
-    ].join('\n');
-
-  it('jad 反编译失败时抛错，不把提示文字当成源码（退出码仍是 0，只能靠输出认）', async () => {
-    const notice = 'jad: fail to decompile class:demo.MathGame, please check $HOME/logs/arthas/arthas.log for more details.';
-    fakeSsh.respond = (): CommandReply => ({ stdout: jadFailureOutput(notice), stderr: '', code: 0 });
+  it('dump：类未被加载时报错（失败提示在 Affect 行之后，只能从完整输出里认）', async () => {
+    fakeSsh.respond = (): CommandReply => ({ stdout: sample('11-dump-no-class-raw.txt'), stderr: '', code: 0 });
     const client = makeDirectClient(fakeSsh);
-    await expect(jadSource(client, TARGET, 'demo.MathGame', '70dea4e')).rejects.toThrow('jad 反编译失败');
-    await expect(jadSource(client, TARGET, 'demo.MathGame', '70dea4e')).rejects.toThrow('fail to decompile');
+    await expect(dumpRunningClass(client, TARGET, 'demo.NotExist', '70dea4e', DUMP_DIR)).rejects.toThrow('dump 失败');
+    await expect(dumpRunningClass(client, TARGET, 'demo.NotExist', '70dea4e', DUMP_DIR)).rejects.toThrow('No class found for');
+    // 没有去找文件
+    expect(fakeSsh.commands.some((command) => command.includes(FIND))).toBe(false);
   });
 
-  it('jad 匹配到多个类或找不到类时同样抛错', async () => {
+  it('dump：arthas-boot 自己失败（没有回显行）时按 boot 的失败原因报', async () => {
+    fakeSsh.respond = (): CommandReply => ({ stdout: sample('08-select-dead-pid-raw.txt'), stderr: '', code: 0 });
     const client = makeDirectClient(fakeSsh);
-    fakeSsh.respond = (): CommandReply => ({
-      stdout: jadFailureOutput(' Found more than one class for:demo.MathGame, Please use jad -c <hashcode> <pattern>'),
-      stderr: '',
-      code: 0,
-    });
-    await expect(jadSource(client, TARGET, 'demo.MathGame', '70dea4e')).rejects.toThrow('more than one class');
-    fakeSsh.respond = (): CommandReply => ({ stdout: jadFailureOutput('No class found for:demo.MathGame'), stderr: '', code: 0 });
-    await expect(jadSource(client, TARGET, 'demo.MathGame', '70dea4e')).rejects.toThrow('No class found');
+    await expect(dumpRunningClass(client, TARGET, 'demo.MathGame', '70dea4e', DUMP_DIR)).rejects.toThrow('匹配不到该 PID');
   });
 
-  it('jad 只打出一个 null 时不算源码：反编译没有产出，按失败处理', async () => {
-    fakeSsh.respond = (): CommandReply => ({ stdout: jadFailureOutput('null'), stderr: '', code: 0 });
+  it('dump：输出正常但按相对路径找不到落盘文件时报错', async () => {
+    fakeSsh.respond = (command) =>
+      command.includes(FIND)
+        ? { stdout: '', stderr: `find: ${DUMP_DIR}: No such file or directory\n`, code: 1 }
+        : { stdout: sample('10-dump-success-raw.txt'), stderr: '', code: 0 };
     const client = makeDirectClient(fakeSsh);
-    await expect(jadSource(client, TARGET, 'demo.MathGame', '70dea4e')).rejects.toThrow('没有反编译出源码');
+    await expect(dumpRunningClass(client, TARGET, 'demo.MathGame', '70dea4e', DUMP_DIR)).rejects.toThrow(
+      '没有落盘 demo/MathGame.class',
+    );
   });
 
   it('独立反编译：退出码非 0 时把标准错误里的原因带出来', async () => {

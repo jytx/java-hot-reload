@@ -86,9 +86,19 @@ const ARTHAS_BOOT_SCRIPT =
  * $3 = Arthas 版本（对应 ~/.arthas/lib/<版本>）；$4 = 上传目录；$5 = 待反编译的 class 文件。
  * classpath 里的 $HOME 由远端 bash 展开：classpath 是通过参数位传进来的，
  * 放在参数里的 $HOME 不会被展开（bash 不对参数展开的结果做二次展开）。
+ * $4 既是 HrDecompile.class 所在目录，也是它建临时目录的地方：上传目录由执行命令的用户创建，
+ * dump 落盘的目录属于目标 JVM 的运行用户，不一定能在它旁边建目录。
  */
 const DECOMPILE_SCRIPT =
-  `exec timeout "$1" "$2" ${UTF8_OPTION} -cp "$HOME/.arthas/lib/$3/arthas/arthas-core.jar:$4" HrDecompile "$5"`;
+  `exec timeout "$1" "$2" ${UTF8_OPTION} -cp "$HOME/.arthas/lib/$3/arthas/arthas-core.jar:$4" HrDecompile "$5" "$4"`;
+
+/**
+ * 找 dump 落盘的 class 文件的脚本：$1 = dump 目录；$2 = 相对路径（包路径/文件名）。
+ * dump 的输出里 LOCATION 一列会被终端宽度折成多行，解析不了，也不需要：
+ * 落盘位置是 <dump 目录>/<ClassLoader 类名>-<hash>/<相对路径>，到目录里按相对路径找就行。
+ * 只取第一个：同一个相对路径在一次 dump 里只会有一个。
+ */
+const FIND_DUMPED_SCRIPT = 'find "$1" -type f -path "*/$2" | head -n 1';
 
 /**
  * 把脚本与参数包成 `bash -c '<脚本>' hr <参数…>`
@@ -138,11 +148,12 @@ const arthasBootCommand = (params) =>
   ]);
 
 /**
- * 独立反编译命令：在远端单独起一个 JVM，用 HrDecompile 反编译上传目录里的新 class
+ * 独立反编译命令：在远端单独起一个 JVM，用 HrDecompile 反编译指定的 class 文件
+ * （刚上传的新 class，或 dump 落盘的服务器当前运行版本，两端都走这一条）
  * @param {object} params - 参数
  * @param {string} params.javaPath - 远端 java 路径
  * @param {string} params.version - Arthas 版本（对应 ~/.arthas/lib/<版本>）
- * @param {string} params.remoteDir - 上传目录
+ * @param {string} params.remoteDir - 上传目录（HrDecompile.class 在它的根下）
  * @param {string} params.classFilePath - 待反编译的 class 文件绝对路径
  * @param {number} params.timeoutSeconds - 远端 timeout 秒数
  * @returns {string} 命令
@@ -164,15 +175,6 @@ const decompileCommand = (params) =>
 const scCommand = (className) => `sc -d ${className}`;
 
 /**
- * Arthas 的 jad 命令：取内存里正在运行的字节码并反编译成源码
- * @param {string} classLoaderHash - classLoaderHash
- * @param {string} className - 类全名
- * @returns {string} Arthas 命令
- */
-const jadCommand = (classLoaderHash, className) =>
-  `jad -c ${classLoaderHash} --source-only --lineNumber false ${className}`;
-
-/**
  * 在 Arthas 命令里引用一个文件路径：整体用单引号包起来。
  * Arthas 客户端按空白切分命令，路径里有空格就会被拆成两个参数（上传目录可以配在带空格的路径下）；
  * 单引号里的内容算一个整体，$ 原样保留。
@@ -188,6 +190,29 @@ const quoteArthasPath = (value) => {
   }
   return `'${value}'`;
 };
+
+/**
+ * Arthas 的 dump 命令：把目标进程内存里正在运行的字节码原样写到指定目录（目录不存在会自动创建）。
+ * 落盘位置是 <目录>/<ClassLoader 类名>-<hash>/<包路径>/<类名>.class；
+ * 匹配到接口或抽象类时，实现它的匿名类也会一并落盘，所以之后要按相对路径去找目标文件。
+ * 目录带单引号：Arthas 按空白切分命令，带空格的路径不能被拆开。
+ * @param {string} classLoaderHash - classLoaderHash
+ * @param {string} className - 类全名
+ * @param {string} dumpDir - 落盘目录的绝对路径
+ * @returns {string} Arthas 命令
+ * @throws {Error} 目录里有无法安全表达的字符
+ */
+const dumpCommand = (classLoaderHash, className, dumpDir) =>
+  `dump -c ${classLoaderHash} -d ${quoteArthasPath(dumpDir)} ${className}`;
+
+/**
+ * 找 dump 落盘的 class 文件的命令
+ * @param {string} dumpDir - 落盘目录的绝对路径
+ * @param {string} relativePath - class 文件的相对路径（包路径/文件名）
+ * @returns {string} 命令
+ */
+const findDumpedCommand = (dumpDir, relativePath) =>
+  bashCommand(FIND_DUMPED_SCRIPT, [dumpDir, relativePath]);
 
 /**
  * Arthas 的 retransform 命令：按 classLoaderHash 批量替换 class 文件
@@ -210,6 +235,7 @@ module.exports = {
   arthasBootCommand,
   decompileCommand,
   scCommand,
-  jadCommand,
+  dumpCommand,
+  findDumpedCommand,
   retransformCommand,
 };

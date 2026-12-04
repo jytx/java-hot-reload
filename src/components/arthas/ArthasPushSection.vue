@@ -63,6 +63,18 @@ const rows = computed<PushRow[]>(() =>
     };
   }),
 );
+
+/**
+ * 勾选的目标里有没有推送前要确认的服务器
+ *
+ * 行上不再挂「需确认」徽标：服务器页签的卡片上已经标过「热更新前会再弹一次确认」，
+ * 两处都标反而让人以为要确认两次。这里只说明白在哪确认：点「推送并安装」会弹框。
+ */
+const hasConfirmTarget = computed(() =>
+  props.plans.some(
+    (plan) => plan.needsConfirm && props.selectedServerIds.includes(plan.serverId),
+  ),
+);
 </script>
 
 <template>
@@ -101,7 +113,6 @@ const rows = computed<PushRow[]>(() =>
             />
             {{ row.plan.serverName }}
           </label>
-          <span v-if="row.plan.isProd" class="badge warn">生产环境</span>
           <span class="push-why">{{ row.plan.reason }}</span>
           <span v-if="row.badge" class="badge push-result" :class="row.badge.tone">{{ row.badge.text }}</span>
         </div>
@@ -116,6 +127,12 @@ const rows = computed<PushRow[]>(() =>
         </div>
       </div>
     </div>
+
+    <!-- 勾了要确认的服务器就说清楚在哪确认：点「推送并安装」会先弹框 -->
+    <p v-if="hasConfirmTarget" class="form-hint">
+      勾选的服务器里有开了「提交前对比」的（服务器页签上标着「热更新前会再弹一次确认」）：
+      点下面的「推送并安装」时会先弹确认框，确认后才推送
+    </p>
 
     <p class="form-hint">
       安装位置：登录用户的 ~/.arthas/lib/<版本>/arthas；boot jar 默认已存在不覆盖，

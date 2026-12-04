@@ -13,7 +13,7 @@ import HotPanel from '../../../src/components/hot/HotPanel.vue';
 import RunLog from '../../../src/components/hot/RunLog.vue';
 import { useHotRun } from '../../../src/composables/useHotRun';
 import { useConfig } from '../../../src/composables/useConfig';
-import { installHotHost, makePrepareResult, SAMPLE, type HotHostMock } from '../../composables/use-hot-run.fixture';
+import { installHotHost, makePrepareResult, submitAndProbe, SAMPLE, type HotHostMock } from '../../composables/use-hot-run.fixture';
 import { deferred, firstArgOf } from '../../composables/hot/hot-test-context';
 import type { PrepareRequest, PrepareResult } from '../../../src/types/run';
 import type { LaunchParam } from '../../../src/types/host';
@@ -27,7 +27,7 @@ let panel: VueWrapper | null = null;
 beforeEach(() => {
   useHotRun().reset();
   host = installHotHost();
-  useConfig().saveLastFile('');
+  useConfig().saveLastFiles([]);
 });
 
 afterEach(() => {
@@ -50,7 +50,7 @@ describe('主按钮', () => {
     let now = 1_700_000_000_000;
     vi.spyOn(Date, 'now').mockImplementation(() => now);
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     const pending = deferred<PrepareResult>();
     host.prepare.mockReturnValue(pending.promise);
     const wrapper = await mountPanel();
@@ -78,7 +78,7 @@ describe('主按钮', () => {
 
   it('连点两下只开一个批次', async () => {
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     const pending = deferred<PrepareResult>();
     host.prepare.mockReturnValue(pending.promise);
     const wrapper = await mountPanel();
@@ -98,10 +98,69 @@ describe('主按钮', () => {
   });
 });
 
+describe('执行区的两个入口', () => {
+  it('「代码差异」按钮在「一键热更新」前面', async () => {
+    const wrapper = await mountPanel();
+    const actions = wrapper.findAll('.step-execute .step-head button').map((button) => button.attributes('data-action'));
+    expect(actions).toEqual(['select-first', 'preview-diff', 'run']);
+  });
+
+  it('没选文件时两个按钮都不可用', async () => {
+    const wrapper = await mountPanel();
+    expect(wrapper.find('[data-action="preview-diff"]').attributes('disabled')).toBeDefined();
+    expect(wrapper.find('[data-action="run"]').attributes('disabled')).toBeDefined();
+  });
+
+  it('点「代码差异」走取差异，弹出只读预览框', async () => {
+    const hot = useHotRun();
+    await submitAndProbe(hot, SAMPLE);
+    const wrapper = await mountPanel();
+
+    await wrapper.find('[data-action="preview-diff"]').trigger('click');
+    await vi.waitFor(() => expect(host.prepare).toHaveBeenCalledTimes(1));
+    await flushPromises();
+
+    expect(host.execute).not.toHaveBeenCalled();
+    expect(wrapper.findComponent({ name: 'DiffPreviewDialog' }).exists()).toBe(true);
+    // 预览框里只有「关闭」，没有「确认执行」
+    expect(wrapper.find('[data-action="close-diff"]').exists()).toBe(true);
+    expect(wrapper.find('[data-action="confirm"]').exists()).toBe(false);
+  });
+});
+
+describe('文件行的「刷新」', () => {
+  it('点一下：重新读那个文件，并按内容里的包名与类名修正类全名', async () => {
+    const hot = useHotRun();
+    await submitAndProbe(hot, SAMPLE);
+    host.readTextFile.mockResolvedValue(
+      'package com.other.pkg;\n\npublic class SaleOrderService { }\n',
+    );
+    const wrapper = await mountPanel();
+
+    await wrapper.find('[data-action="refresh-file"]').trigger('click');
+    await flushPromises();
+
+    expect(host.readTextFile).toHaveBeenCalledWith(SAMPLE);
+    expect(hot.files.value[0]?.className).toBe('com.other.pkg.SaleOrderService');
+  });
+
+  it('文件读不到时从列表里移除', async () => {
+    const hot = useHotRun();
+    await submitAndProbe(hot, SAMPLE);
+    host.readTextFile.mockResolvedValue(null);
+    const wrapper = await mountPanel();
+
+    await wrapper.find('[data-action="refresh-file"]').trigger('click');
+    await flushPromises();
+
+    expect(hot.files.value).toHaveLength(0);
+  });
+});
+
 describe('事件订阅常驻', () => {
   it('面板卸载后宿主推来的日志仍然写进状态', async () => {
     const hot = useHotRun();
-    await hot.submit(SAMPLE);
+    await submitAndProbe(hot, SAMPLE);
     const pending = deferred<PrepareResult>();
     host.prepare.mockReturnValue(pending.promise);
     const wrapper = await mountPanel();
@@ -137,7 +196,7 @@ describe('事件订阅常驻', () => {
     callback({ code: '', type: 'text', payload: '' });
     await flushPromises();
 
-    expect(useHotRun().filePath.value).toBe(SAMPLE);
+    expect(useHotRun().files.value.map((file) => file.path)).toEqual([SAMPLE]);
   });
 });
 

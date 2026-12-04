@@ -99,7 +99,7 @@ export const makeExecStream = (reply: CommandReply, onWrite?: (content: Buffer) 
 };
 
 /**
- * 造一个只提供 exec 的假 client：供直接接收 client 的函数（sc / jad / retransform 等）使用
+ * 造一个只提供 exec 的假 client：供直接接收 client 的函数（sc / dump / retransform 等）使用
  * @param state - 假通道状态
  * @returns 假 client
  */

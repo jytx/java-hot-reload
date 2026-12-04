@@ -128,7 +128,9 @@ const assertMetrics = (/** @type {unknown} */ raw) => {
     throw new Error(`热更新面板仍被撑高：clientHeight=${panel.clientHeight}，scrollHeight=${panel.scrollHeight}`);
   }
   if (logbox.fullyVisible !== true) throw new Error(`日志区未完整落在视口内：${JSON.stringify(logbox)}`);
-  if (Number(logbox.height) < 140) throw new Error(`日志区高度不足：${logbox.height}`);
+  // 日志区的保底高度：布局改成「步骤区按内容、执行区保底」之后，日志区高度随步骤内容变化，
+  // 这里守住的是「还能看到几行日志」，不是「日志区要很大」
+  if (Number(logbox.height) < 90) throw new Error(`日志区高度不足：${logbox.height}`);
   if (logLines.atBottom !== true) throw new Error(`日志区没有停在最新一行：${JSON.stringify(logLines)}`);
 };
 
@@ -143,6 +145,9 @@ const run = async () => {
     await cdp.send('Page.navigate', { url: pageUrlOf(scenario) });
     await waitFor(cdp, `document.querySelector('.dropzone .btn') !== null`, '文件选择区出现', WAIT_MS);
     await evaluate(cdp, `document.querySelector('.dropzone .btn')?.click()`);
+    // 选完文件只列出服务器，勾选（或点「全选」）才会探测
+    await waitFor(cdp, `document.querySelector('.card.nodes .srv') !== null`, '服务器列表出现', WAIT_MS);
+    await evaluate(cdp, `document.querySelector('[data-action="select-all"]')?.click()`);
     await waitFor(cdp, `document.querySelector('.card.nodes .node') !== null`, '目标节点探测完成', WAIT_MS);
     await evaluate(cdp, `document.querySelector('[data-action="run"]')?.click()`);
     await waitFor(

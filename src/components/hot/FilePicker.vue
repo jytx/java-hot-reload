@@ -1,154 +1,178 @@
 <script setup lang="ts">
 /**
- * @file 热更新页步骤 ①：选择 Java 文件（拖拽 / 点击选择 / 粘贴路径后回车）
+ * @file 热更新页步骤 ①：选择 Java 文件（拖拽 / 点击选择 / 粘贴路径后回车，三种方式都可以一次给多个）
  *
- * 组件只负责展示与派发：拖拽、点按钮、回车这三种交互各自抛一个事件，
+ * 组件只负责展示与派发：拖拽、点按钮、回车、移除、刷新这五种交互各自抛一个事件，
  * 由 useHotRun 去调宿主能力（取路径、弹文件框）并做校验，组件不碰 window.services。
- *
- * 未选文件时显示拖放区，选好后换成文件卡片（文件名 + 路径 + 项目/模块/类/产物）。
- * 「产物」这一行只有 prepare 编译完之后才有值（class 是那一刻才生成的），之前不显示。
+ * 文件列表是追加式的：还没选文件时显示拖放区，选了之后换成文件列表（每行：文件名、类全名、刷新、移除），
+ * 下面是项目 / 模块；两者是同一个元素，选了文件之后仍然可以继续往里拖、往粘贴框里追加。
+ * 编译产物不在这里 —— 它是执行的结果，放在步骤 ③ 的执行区里。
  */
 import { computed, ref, watch } from 'vue';
+import type { HotFile } from './hot-rules';
+import FileRowList from './FileRowList.vue';
 
 /** 组件的属性 */
 export interface FilePickerProps {
-  /** 输入框里的路径 */
-  readonly filePath: string;
+  /** 已选的文件 */
+  readonly files: readonly HotFile[];
   /** 文件不合法时的红字提示 */
   readonly fileError: string;
-  /** 文件是否已被接受（已选中并解析通过） */
-  readonly hasFile: boolean;
   /** 识别出的项目名 */
   readonly projectName: string;
   /** 识别出的模块目录 */
   readonly moduleName: string;
-  /** 识别出的类全名 */
-  readonly className: string;
-  /** 编译产物文件名（prepare 之后才有） */
-  readonly classFiles: readonly string[];
-  /** 产物主版本号（prepare 之后才有） */
-  readonly majorVersion: number | null;
-  /** 产物主版本号对应的 Java 版本（prepare 之后才有） */
-  readonly majorJavaVersion: number | null;
   /** 是否锁定文件选择（探测或执行期间） */
   readonly disabled: boolean;
 }
 
 const props = defineProps<FilePickerProps>();
 
-/** 用户点按钮、拖文件、回车这三种意图，交给 useHotRun 处理 */
+/** 用户点按钮、拖文件、回车、移除、刷新这五种意图，交给 useHotRun 处理 */
 const emit = defineEmits<{
   pick: [];
-  drop: [file: File];
-  submit: [path: string];
+  drop: [files: File[]];
+  submit: [text: string];
+  remove: [path: string];
+  refresh: [path: string];
 }>();
 
 /** 是否正悬停在拖放区上（只用于高亮） */
 const dragover = ref(false);
 
 /** 输入框里的临时文本 */
-const draft = ref(props.filePath);
+const draft = ref('');
 
-// 上层改了路径（自动填入剪贴板、上次选择的文件）时，输入框跟着变
-watch(
-  () => props.filePath,
-  (value) => {
-    draft.value = value;
-  },
-);
+/** 一个文件都没有：显示拖放区；有文件则显示文件列表 */
+const empty = computed(() => props.files.length === 0);
 
-/** 文件名（路径的最后一段） */
-const fileName = computed(() => props.filePath.split('/').pop() ?? props.filePath);
-
-/** 所在目录（路径去掉最后一段），用来显示「文件在哪」 */
-const fileDir = computed(() => {
-  const index = props.filePath.lastIndexOf('/');
-  return index <= 0 ? props.filePath : props.filePath.slice(0, index);
+// 上层清空了列表（移除最后一个文件）时，输入框里的草稿不留着，免得看起来像还没提交的路径
+watch(empty, (isEmpty) => {
+  if (isEmpty) draft.value = '';
 });
 
 /**
- * 拖放：取第一个文件交给上层
+ * 拖放：把全部文件交给上层（追加进列表）
  * @param event - 拖放事件
  */
 const onDrop = (event: DragEvent): void => {
   dragover.value = false;
   if (props.disabled) return;
-  const file = event.dataTransfer?.files[0];
-  if (file === undefined) return;
-  emit('drop', file);
+  const files = [...(event.dataTransfer?.files ?? [])];
+  if (files.length === 0) return;
+  emit('drop', files);
 };
 
 /**
- * 回车提交路径
+ * 拖着东西离开拖放区时取消高亮。
+ * 在区内子元素之间移动也会触发 dragleave，只有真的离开整个区域时才取消，否则高亮会闪。
+ * @param event - 拖动离开事件
+ */
+const onDragleave = (event: DragEvent): void => {
+  const zone = event.currentTarget;
+  if (zone instanceof HTMLElement && zone.contains(event.relatedTarget as Node | null)) return;
+  dragover.value = false;
+};
+
+/**
+ * 回车提交路径。提交后清空输入框：进没进列表看文件列表和提示就行，输入框里不用再留着这一批
  */
 const onSubmit = (): void => {
+  if (draft.value.trim() === '') return;
   emit('submit', draft.value);
+  draft.value = '';
 };
+
+/** 粘贴框的行数：跟着内容里的行数走（粘贴进来多个路径时能看到全部），最多 3 行，再多在框内滚动 */
+const pasteRows = computed<number>(() => Math.min(3, Math.max(1, draft.value.split('\n').length)));
+
+/** 粘贴框的占位提示：还没选文件时是填入，已有文件时是追加 */
+const pasteHint = computed<string>(() =>
+  empty.value ? '/Users/dev/…/demo-order/src/main/java/…/SaleOrderService.java' : '粘贴路径后回车追加（多个路径每行一个）',
+);
 </script>
 
 <template>
-  <!-- 未选文件：拖放区 + 粘贴路径 -->
+  <!-- 拖放区与文件列表是同一个元素：选了文件之后还能继续往里拖 -->
   <div
-    v-if="!props.hasFile"
-    class="dropzone"
-    :class="{ dragover }"
-    @dragover.prevent="dragover = true"
+    class="filecard"
+    :class="{ dropzone: empty, card: !empty, dragover }"
     @dragenter.prevent="dragover = true"
-    @dragleave.prevent="dragover = false"
+    @dragover.prevent="dragover = true"
+    @dragleave.prevent="onDragleave"
     @drop.prevent="onDrop"
   >
-    <div class="drop-main">
-      把 .java 文件拖到这里，或
+    <!-- 还没选文件：拖放区 -->
+    <div v-if="empty" class="drop-main">
+      把 .java 文件拖到这里（可一次拖多个），或
       <button type="button" class="btn" :disabled="props.disabled" @click="emit('pick')">点击选择文件</button>
     </div>
-    <div class="drop-sub">
-      <span class="nowrap">也可以粘贴路径后回车：</span>
-      <input
-        v-model="draft"
-        class="inp mono"
-        :disabled="props.disabled"
-        placeholder="/Users/dev/…/demo-order/src/main/java/…/SaleOrderService.java"
-        @keydown.enter.prevent="onSubmit"
-      />
-    </div>
-    <p v-if="props.fileError !== ''" class="file-error">{{ props.fileError }}</p>
-  </div>
 
-  <!-- 已选文件：文件卡片 -->
-  <div v-else class="card">
-    <div class="between">
-      <div class="stack">
-        <div class="filename">{{ fileName }}</div>
-        <div class="path ellipsis" :title="props.filePath">{{ fileDir }}</div>
+    <!-- 已选文件：文件列表 + 项目 / 模块 / 产物 -->
+    <template v-else>
+      <div class="between">
+        <span class="muted">已选 {{ props.files.length }} 个文件（须属于同一个模块），可以继续拖入或粘贴追加</span>
+        <button type="button" class="btn" data-action="add-files" :disabled="props.disabled" @click="emit('pick')">添加文件</button>
       </div>
-      <button type="button" class="btn" :disabled="props.disabled" @click="emit('pick')">更换</button>
+      <FileRowList
+        :files="props.files"
+        :disabled="props.disabled"
+        @refresh="emit('refresh', $event)"
+        @remove="emit('remove', $event)"
+      />
+      <dl class="kv">
+        <div>
+          <dt>项目</dt>
+          <dd><span class="select">{{ props.projectName }}</span></dd>
+          <dt>模块</dt>
+          <dd><code>{{ props.moduleName }}</code></dd>
+        </div>
+      </dl>
+    </template>
+
+    <!-- 两种形态都有：粘贴路径后回车。用 textarea 而不是 input：input 粘贴多行文本时浏览器会把换行直接去掉，
+         几个路径粘成一串；textarea 才能保留「每行一个」 -->
+    <div class="drop-sub">
+      <span v-if="empty" class="nowrap">也可以粘贴路径后回车（多个路径每行一个）：</span>
+      <textarea
+        v-model="draft"
+        class="inp mono paste"
+        :rows="pasteRows"
+        :disabled="props.disabled"
+        :placeholder="pasteHint"
+        @keydown.enter.prevent="onSubmit"
+      ></textarea>
     </div>
-    <dl class="kv">
-      <div>
-        <dt>项目</dt>
-        <dd><span class="select">{{ props.projectName }}</span></dd>
-        <dt>模块</dt>
-        <dd><code>{{ props.moduleName }}</code></dd>
-      </div>
-      <div>
-        <dt>类</dt>
-        <dd><code>{{ props.className }}</code></dd>
-      </div>
-      <div v-if="props.classFiles.length > 0">
-        <dt>产物</dt>
-        <dd>
-          <code v-for="name in props.classFiles" :key="name">{{ name }}</code>
-          <span v-if="props.majorVersion !== null" class="faint">
-            主版本号 {{ props.majorVersion }}<template v-if="props.majorJavaVersion !== null">（Java {{ props.majorJavaVersion }}）</template>
-          </span>
-        </dd>
-      </div>
-    </dl>
+
+    <p v-if="props.fileError !== ''" class="file-error">{{ props.fileError }}</p>
   </div>
 </template>
 
 <style scoped>
-/* 红字提示：输入框下方，路径不合法时出现 */
+/* 两种形态共用：拖进来时高亮，暗示可以继续追加 */
+.filecard.dragover {
+  border-color: var(--info);
+  background: #f0f6fc;
+}
+/* 已选文件的卡片：虚线边框提示还能往里拖 */
+.card {
+  border-style: dashed;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* 已选文件时粘贴框靠左，与上面的文件列表对齐 */
+.card .drop-sub {
+  justify-content: flex-start;
+}
+/* 粘贴框：高度跟着行数走（rows），不许手动拖拽改大小；多出来的内容在框内滚动 */
+.paste {
+  height: auto;
+  resize: none;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+/* 红字提示：路径不合法时出现 */
 .file-error {
   color: var(--danger);
   font-size: 12px;

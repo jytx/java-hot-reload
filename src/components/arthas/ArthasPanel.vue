@@ -9,9 +9,9 @@
  *
  * 两处安全约束：
  * 1. 勾选状态放在模块级：页签切换会卸载重建本页组件，组件内的状态会丢——用户手动取消勾选的
- *    生产服务器不能因为切走再回来就被重新勾上（下载、推送这类「宿主那边还在跑」的状态同理）；
- * 2. 推送目标里有生产服务器时先弹确认框：本页没有热更新页那样的差异预览框，
- *    一次误点就会把库装到生产机上。
+ *    服务器不能因为切走再回来就被重新勾上（下载、推送这类「宿主那边还在跑」的状态同理）；
+ * 2. 推送目标里有开了「提交前对比」的服务器时先弹确认框：环境标记是自由文本、判不出哪台是生产，
+ *    这个开关是用户自己标出来的「要紧的机器」，推之前问一句。
  *
  * 由服务器页的「安装」入口跳转进来时，从 useNav().params.preselectServerIds 读出要预选的服务器并只勾选它们。
  */
@@ -161,7 +161,7 @@ const doPush = async (targets: readonly ServerConfig[]): Promise<void> => {
 };
 
 /**
- * 点「推送并安装」：目标里有生产服务器时先弹确认框
+ * 点「推送并安装」：目标里有开了「提交前对比」的服务器时先弹确认框
  */
 const startPush = (): void => {
   if (selectedPackageVersion.value === '') {
@@ -173,8 +173,8 @@ const startPush = (): void => {
     pushError.value = '至少勾选一台服务器';
     return;
   }
-  const prodCount = targets.filter((server) => server.env === 'prod').length;
-  if (prodCount > 0) {
+  const compareCount = targets.filter((server) => server.compareBeforeApply).length;
+  if (compareCount > 0) {
     pendingPush.value = [...targets];
     return;
   }
@@ -193,13 +193,13 @@ const cancelPush = (): void => {
   pendingPush.value = null;
 };
 
-/** 生产环境确认框的说明文字 */
+/** 推送前的确认框说明文字 */
 const pushConfirmMessage = computed<string>(() => {
   const targets = pendingPush.value ?? [];
-  const prod = targets.filter((server) => server.env === 'prod');
-  const names = prod.map((server) => server.name).join('、');
-  return `将把 Arthas ${selectedPackageVersion.value} 推送到 ${targets.length} 台服务器，` +
-    `其中生产环境 ${prod.length} 台（${names}）。` +
+  const compare = targets.filter((server) => server.compareBeforeApply);
+  const names = compare.map((server) => server.name).join('、');
+  return `将把 Arthas ${selectedPackageVersion.value} 推送到 ${targets.length} 台服务器` +
+    `（其中 ${compare.length} 台在服务器配置里开了「提交前对比」：${names}）。` +
     '装的是登录用户家目录下的诊断用库，不影响正在运行的业务进程，服务器上已有的 boot jar 也不会被覆盖。确认继续？';
 });
 
@@ -286,7 +286,7 @@ onMounted(() => {
     <!-- 推送到生产环境前先确认：本页没有热更新页那样的差异预览框 -->
     <ConfirmDialog
       v-if="pendingPush !== null"
-      title="推送到生产环境"
+      title="推送 Arthas 到服务器"
       :message="pushConfirmMessage"
       confirm-text="继续推送"
       cancel-text="取消"

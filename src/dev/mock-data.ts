@@ -6,12 +6,12 @@
  * 各服务器的进程、环境与台账在 mock-processes.ts。路径与命令行取自布局图的示意数据。
  * 这里的导出全是常量或工厂函数：含数组的数据每次调用都返回全新副本，调用方之间不共享引用。
  */
-import type { ServerConfig, ProjectConfig, ModuleBinding, ServerEnv } from '../types/config';
+import type { ServerConfig, ProjectConfig, ModuleBinding } from '../types/config';
 import { SERVER_DEFAULTS, DEFAULT_MVN_ARGS } from '../types/config';
 import type { LocalPackage } from '../types/host';
 // 差异样本用 ?raw 读入：骨架已把 discuss/java-hot-reload-samples/diff/ 复制到 test/fixtures，这里不重复维护一份源码
-import oldDiffSource from '../../test/fixtures/arthas/diff/old-from-jad.txt?raw';
-import newDiffSource from '../../test/fixtures/arthas/diff/new-from-HrDecompile.txt?raw';
+import oldDiffSource from '../../test/fixtures/arthas/diff/current-source.txt?raw';
+import newDiffSource from '../../test/fixtures/arthas/diff/local-source.txt?raw';
 
 /** 预置服务器 id：模块绑定、进程表、台账都靠它关联 */
 export const MOCK_SERVER_IDS = Object.freeze({
@@ -32,6 +32,12 @@ export const MOCK_MODULE_DIRS: readonly string[] = ['demo-base', 'demo-order', '
 /** 示例 .java 文件：与台账第一条、差异样本是同一个类 */
 export const MOCK_JAVA_FILE = `${MOCK_PROJECT_ROOT}/demo-order/src/main/java/com/example/demo/order/service/SaleOrderService.java`;
 
+/** 第二个示例 .java 文件：与 SaleOrderService 同在 demo-order 模块（走查「一次热更多个文件」） */
+export const MOCK_JAVA_FILE_2 = `${MOCK_PROJECT_ROOT}/demo-order/src/main/java/com/example/demo/order/service/MenuService.java`;
+
+/** 另一个模块（demo-base）下的示例文件：走查「不同模块的文件不能一起热更」 */
+export const MOCK_JAVA_FILE_OTHER_MODULE = `${MOCK_PROJECT_ROOT}/demo-base/src/main/java/com/example/demo/base/menu/service/MenuService.java`;
+
 /** 插件数据目录（与 public/host/local-files.js 的 PLUGIN_DATA_DIR 同形） */
 export const MOCK_DATA_DIR = '/Users/dev/.ztools/java-hot-reload';
 
@@ -42,7 +48,12 @@ export const RETRANSFORM_ERROR =
 // ---- 服务器 ----
 
 /** 构造一台预置服务器：名称与主机地址相同，密码认证，密码为示意值 */
-const createServer = (id: string, host: string, env: ServerEnv, overrides: Partial<ServerConfig>): ServerConfig => ({
+const createServer = (
+  id: string,
+  host: string,
+  env: string,
+  overrides: Partial<ServerConfig>,
+): ServerConfig => ({
   ...SERVER_DEFAULTS,
   id,
   name: host,
@@ -52,19 +63,21 @@ const createServer = (id: string, host: string, env: ServerEnv, overrides: Parti
   ...overrides,
 });
 
-/** 三台预置服务器；生产服务器用私钥认证（对应布局图的「生产环境 / 私钥」） */
+/** 三台预置服务器；生产服务器用私钥认证（对应布局图的「生产环境 / 私钥」），并开着提交前对比 */
 export const createMockServers = (): ServerConfig[] => [
-  createServer(MOCK_SERVER_IDS.test1, '192.168.1.101', 'test', {}),
-  createServer(MOCK_SERVER_IDS.test2, '192.168.1.102', 'test', {}),
-  createServer(MOCK_SERVER_IDS.prod1, '192.168.1.103', 'prod', {
+  createServer(MOCK_SERVER_IDS.test1, '192.168.1.101', '测试', {}),
+  createServer(MOCK_SERVER_IDS.test2, '192.168.1.102', '测试', {}),
+  createServer(MOCK_SERVER_IDS.prod1, '192.168.1.103', '生产', {
     authType: 'privateKey',
     password: '',
     privateKeyPath: '/Users/dev/.ssh/id_rsa',
+    compareBeforeApply: true,
   }),
-  createServer(MOCK_SERVER_IDS.prod2, '192.168.1.104', 'prod', {
+  createServer(MOCK_SERVER_IDS.prod2, '192.168.1.104', '生产', {
     authType: 'privateKey',
     password: '',
     privateKeyPath: '/Users/dev/.ssh/id_rsa',
+    compareBeforeApply: true,
   }),
 ];
 
@@ -188,7 +201,8 @@ export const classFileNamesOf = (simpleName: string): string[] => [
 // ---- 差异样本 ----
 
 /**
- * 生产环境确认框的差异样本：服务器当前运行版本（jad）与本地新编译版本（HrDecompile）的反编译源码。
+ * 生产环境确认框的差异样本：服务器当前运行版本（dump 落盘的字节码）与本地新编译版本（上传的 class）的反编译源码，
+ * 两段都出自 HrDecompile。
  * 与 discuss/java-hot-reload-samples/diff/ 里的两段源码相同，按契约裁掉首尾空白
  */
 export const MOCK_DIFF_SOURCES: Readonly<{ oldSource: string; newSource: string }> = Object.freeze({

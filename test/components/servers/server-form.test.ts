@@ -161,6 +161,21 @@ describe('保存', () => {
     wrapper.unmount();
   });
 
+  it('环境是自由填写的文本，提交前对比是勾选框：两个值都进保存的内容里', async () => {
+    const wrapper = mount(ServerForm, { props: { initial: makeServer({ id: 's1' }), title: '新增服务器' } });
+
+    // 环境是一个输入框（不是测试 / 生产的单选）
+    expect(wrapper.find('[data-field="env"]').element.tagName).toBe('INPUT');
+    await wrapper.find('[data-field="env"]').setValue('线上生产');
+    await wrapper.find('[data-field="compareBeforeApply"]').setValue(true);
+    await wrapper.find('form').trigger('submit');
+
+    const config = wrapper.emitted('save')?.[0]?.[0];
+    expect(config?.env).toBe('线上生产');
+    expect(config?.compareBeforeApply).toBe(true);
+    wrapper.unmount();
+  });
+
   it('保存的是副本：改表单不会影响传进来的初始值', async () => {
     const initial = makeServer({ id: 's1', name: '原名' });
     const wrapper = mount(ServerForm, { props: { initial, title: '新增服务器' } });

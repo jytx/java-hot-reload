@@ -90,7 +90,7 @@ describe('pushArthas', () => {
   it('已装同版本的服务器跳过；未安装的安装成功并更新已安装版本；推送过程报进度', async () => {
     const arthas = createMockArthas(DEFAULT_MOCK_OPTIONS, installed);
     const test1 = makeServer({ id: MOCK_SERVER_IDS.test1 });
-    const prod1 = makeServer({ id: MOCK_SERVER_IDS.prod1, env: 'prod' });
+    const prod1 = makeServer({ id: MOCK_SERVER_IDS.prod1, env: '生产', compareBeforeApply: true });
 
     const results = await settleWith(arthas.pushArthas('3.7.3', [test1, prod1]), 200, 10);
 

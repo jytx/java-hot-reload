@@ -50,6 +50,14 @@ export const readClipboard = (): string => window.services?.readClipboard() ?? '
 export const fileExists = (path: string): Promise<boolean> => callService((services) => services.fileExists(path));
 
 /**
+ * 读一个文本文件的内容（UTF-8）。读不到（不存在、没权限）时为 null
+ * @param path - 文件路径
+ * @returns 文件内容；读不到时为 null
+ */
+export const readTextFile = (path: string): Promise<string | null> =>
+  callService((services) => services.readTextFile(path));
+
+/**
  * 直接调宿主的探测能力（底层直通，不走缓存）。
  *
  * 各页面不要直接用它：探测是连服务器的动作，同一台服务器会被热更新页、项目页、Arthas 页反复探测。
@@ -80,6 +88,15 @@ export const execute = (buildId: string, targets: TargetProcess[]): Promise<Exec
 /** 中止本次执行。同步且无返回值：宿主不可用时无事发生 */
 export const cancelRun = (buildId: string): void => {
   window.services?.cancelRun(buildId);
+};
+
+/**
+ * 放弃一个批次：只取差异、不执行热更新的那一轮用它清掉宿主那边的批次登记。
+ * 同步且无返回值：宿主不可用时无事发生
+ * @param buildId - 批次号
+ */
+export const discardRun = (buildId: string): void => {
+  window.services?.discardRun(buildId);
 };
 
 /** 查询官方版本列表 */
@@ -137,13 +154,13 @@ export const onDownloadProgress = (handler: (event: DownloadEvent) => void): (()
 
 // ---- utools 直通：宿主 API 的最小封装，宿主不可用时返回安全的空值 ----
 
-/** 弹出文件选择框
+/** 弹出文件选择框（可多选：一次热更可以选同一个模块的多个文件）
  * @param title - 选择框标题
  * @param defaultPath - 打开时的初始目录，空串表示不指定
  * @param filters - 文件类型过滤
  * @returns 选中的文件路径；用户取消或宿主不可用时为空数组 */
-export const pickFile = (title: string, defaultPath: string, filters: readonly DialogFilter[]): string[] =>
-  window.utools?.showOpenDialog?.({ title, defaultPath, properties: ['openFile'], filters: [...filters] }) ?? [];
+export const pickFiles = (title: string, defaultPath: string, filters: readonly DialogFilter[]): string[] =>
+  window.utools?.showOpenDialog?.({ title, defaultPath, properties: ['openFile', 'multiSelections'], filters: [...filters] }) ?? [];
 
 /** 弹出目录选择框
  * @param title - 选择框标题

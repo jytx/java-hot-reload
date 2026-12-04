@@ -8,7 +8,6 @@
  */
 import type { LocalPackage, PushResult } from '../../types/host';
 import type { ArthasMirror } from '../../types/run';
-import type { ServerEnv } from '../../types/config';
 import { filterVersions, majorVersionOf, pickDefaultVersion, sortVersions } from '../../core/arthas-versions';
 
 /** 下载镜像选项（阿里云 → Maven Central → GitHub Releases，失败自动换下一个，实施约定 §5.7） */
@@ -197,8 +196,8 @@ export const sortPackages = (packages: readonly LocalPackage[]): LocalPackage[] 
 export interface ServerArthasState {
   readonly serverId: string;
   readonly serverName: string;
-  /** 测试环境还是生产环境 */
-  readonly env: ServerEnv;
+  /** 是否开了「提交前对比」：推送这类服务器前要先确认 */
+  readonly compareBeforeApply: boolean;
   /** 登录用户 ~/.arthas/lib 下已装的版本 */
   readonly installedVersions: readonly string[];
   /** boot jar 的大版本（3 或 4）；读不出来为 null */
@@ -220,8 +219,8 @@ export type PushAction = 'skip' | 'install' | 'unknown';
 export interface ServerPushPlan {
   readonly serverId: string;
   readonly serverName: string;
-  /** 是不是生产环境的服务器 */
-  readonly isProd: boolean;
+  /** 推送这类服务器前要不要先确认（开了「提交前对比」的服务器） */
+  readonly needsConfirm: boolean;
   /** 跳过、安装，还是情况不明（没选版本 / 没探测到） */
   readonly action: PushAction;
   /** 给用户看的一句话，如「已装 3.7.3，将跳过」 */
@@ -266,7 +265,7 @@ export const planPush = (
     const base = {
       serverId: state.serverId,
       serverName: state.serverName,
-      isProd: state.env === 'prod',
+      needsConfirm: state.compareBeforeApply,
     };
     // 还没选包：说清楚是「没选」，不要拼出「将安装 」这种断句
     if (target === '') {

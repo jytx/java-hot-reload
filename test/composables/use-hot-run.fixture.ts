@@ -7,6 +7,7 @@
 import { vi, type Mock } from 'vitest';
 import { useConfig } from '../../src/composables/useConfig';
 import { useProbe } from '../../src/composables/useProbe';
+import type { HotRunStore } from '../../src/composables/useHotRun';
 import { makeModule, makeProject, makeServer } from '../helpers';
 import type { ServerConfig, ProjectConfig } from '../../src/types/config';
 import type { HostApi } from '../../src/types/host';
@@ -16,6 +17,14 @@ import type { ExecuteResult, PrepareResult, TargetProcess } from '../../src/type
 /** 工程根目录与示例文件 */
 export const ROOT = '/Users/dev/code/demo-project';
 export const SAMPLE = `${ROOT}/demo-order/src/main/java/com/example/demo/order/service/SaleOrderService.java`;
+/** 与 SAMPLE 同在 demo-order 模块的另一个文件（一次热更多个文件的用例用） */
+export const SAMPLE_2 = `${ROOT}/demo-order/src/main/java/com/example/demo/order/dao/OrderMapper.java`;
+/** 另一个模块（demo-base）下的文件：一次只能热更同一个模块，它不能与 SAMPLE 一起选 */
+export const SAMPLE_OTHER_MODULE = `${ROOT}/demo-base/src/main/java/com/example/base/menu/service/MenuService.java`;
+
+/** SAMPLE 与 SAMPLE_2 的类全名 */
+export const SAMPLE_CLASS = 'com.example.demo.order.service.SaleOrderService';
+export const SAMPLE_2_CLASS = 'com.example.demo.order.dao.OrderMapper';
 
 /** 服务器上探测到的进程：两个 demo 节点、一个 base 节点 */
 export const PROCESSES: ProbeProcess[] = [
@@ -48,13 +57,12 @@ export const projects: ProjectConfig[] = [
   }),
 ];
 
-/** prepare 的返回值（成功路径） */
+/** prepare 的返回值（成功路径）：SAMPLE 这一个类的产物 */
 export const makePrepareResult = (): PrepareResult => ({
   buildId: 'build-1',
-  className: 'com.example.demo.order.service.SaleOrderService',
   classFiles: [
-    { name: 'SaleOrderService.class', path: `${ROOT}/demo-order/target/classes/A.class`, size: 100 },
-    { name: 'SaleOrderService$1.class', path: `${ROOT}/demo-order/target/classes/A$1.class`, size: 50 },
+    { className: SAMPLE_CLASS, name: 'SaleOrderService.class', path: `${ROOT}/demo-order/target/classes/A.class`, size: 100 },
+    { className: SAMPLE_CLASS, name: 'SaleOrderService$1.class', path: `${ROOT}/demo-order/target/classes/A$1.class`, size: 50 },
   ],
   majorVersion: 52,
   remoteDirs: { s1: '/tmp/hotdeploy/SaleOrderService-202612021021-abc/' },
@@ -85,12 +93,27 @@ export const makeExecuteResult = (
   return { nodes, cancelled: false };
 };
 
+/**
+ * 选完文件再勾选服务器并探测
+ *
+ * 现在的交互是：选文件只列出模块绑定的服务器，不连服务器；用户勾选哪台才探测哪台。
+ * 大多数用例要的是「有节点可用」，所以这里把这两步合起来做。
+ * @param hot - 热更新页的状态与动作
+ * @param paths - 要选的文件路径（多个每行一个）
+ */
+export const submitAndProbe = async (hot: HotRunStore, paths: string): Promise<void> => {
+  await hot.submit(paths);
+  await hot.selectAll();
+};
+
 /** 装好的假宿主 */
 export interface HotHostMock {
   /** 剪贴板 */
   readonly readClipboard: Mock;
   /** 文件是否存在 */
   readonly fileExists: Mock;
+  /** 读一个文本文件的内容 */
+  readonly readTextFile: Mock;
   /** 探测 */
   readonly probe: Mock;
   /** 编译上传 */
@@ -99,6 +122,8 @@ export interface HotHostMock {
   readonly execute: Mock;
   /** 中止 */
   readonly cancelRun: Mock;
+  /** 放弃批次（只取差异不执行的那一轮会调它） */
+  readonly discardRun: Mock;
   /** 系统通知 */
   readonly notify: Mock;
   /** 宿主平台对象（个别用例要替换其中的能力） */
@@ -112,6 +137,7 @@ export interface HotHostMock {
 export const installHotHost = (): HotHostMock => {
   const readClipboard: Mock = vi.fn().mockReturnValue('');
   const fileExists: Mock = vi.fn().mockResolvedValue(true);
+  const readTextFile: Mock = vi.fn().mockResolvedValue(null);
   const probe: Mock = vi.fn().mockResolvedValue({ ok: true, processes: PROCESSES, env: ENV });
   const prepare: Mock = vi
     .fn()
@@ -125,6 +151,7 @@ export const installHotHost = (): HotHostMock => {
       makeExecuteResult(targets, null),
     );
   const cancelRun: Mock = vi.fn();
+  const discardRun: Mock = vi.fn();
   const notify: Mock = vi.fn();
 
   const storage = new Map<string, unknown>();
@@ -144,10 +171,12 @@ export const installHotHost = (): HotHostMock => {
   window.services = {
     readClipboard,
     fileExists,
+    readTextFile,
     probe,
     prepare,
     execute,
     cancelRun,
+    discardRun,
   } as unknown as NonNullable<typeof window.services>;
 
   const config = useConfig();
@@ -156,5 +185,5 @@ export const installHotHost = (): HotHostMock => {
   config.saveLedger([]);
   useProbe().invalidateAll();
 
-  return { readClipboard, fileExists, probe, prepare, execute, cancelRun, notify, utools };
+  return { readClipboard, fileExists, readTextFile, probe, prepare, execute, cancelRun, discardRun, notify, utools };
 };

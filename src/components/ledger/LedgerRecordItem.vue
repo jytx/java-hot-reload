@@ -1,16 +1,18 @@
 <script setup lang="ts">
 /**
- * @file 台账里的一条记录：时间、项目与模块、类、class 数、各服务器节点结果、成功率与耗时
+ * @file 台账里的一条记录：时间、项目与模块、类、class 数、各服务器节点结果、成功率、耗时与本次的差异
  *
  * 归属：台账页组。本组件只负责显示与派发动作，不改数据：
  * 「标记已发布」「复制」「删除记录」都通过事件抛给 LedgerPanel，由它落库。
- * 所有文案来自 src/core/ledger-format.ts 与同目录的 ledger-view.ts，
+ * 所有文案来自 src/core/ledger/ 下的纯函数与同目录的 ledger-view.ts，
  * 界面与复制内容用的是同一套格式化结果。
  */
+import { ref } from 'vue';
 import type { LedgerRecord } from '../../types/config';
 import type { RunStatus } from '../../types/run';
-import type { LedgerTone } from '../../core/ledger-format';
+import type { LedgerTone } from '../../core/ledger/format';
 import { skipReasonText, type LedgerRecordView } from './ledger-view';
+import LedgerDiffView from './LedgerDiffView.vue';
 
 /** 组件属性 */
 export interface LedgerRecordItemProps {
@@ -23,6 +25,13 @@ export interface LedgerRecordItemProps {
 }
 
 const props = defineProps<LedgerRecordItemProps>();
+
+/**
+ * 差异区是否展开
+ *
+ * 默认收起：台账列表里一屏能放下的记录数有限，差异是细节，点开才看。
+ */
+const diffOpen = ref(false);
 
 /** 动作事件：都带上整条记录，由上层决定怎么改数据 */
 const emit = defineEmits<{
@@ -115,9 +124,9 @@ const reasonTextOf = (status: RunStatus, message: string): string =>
       </span>
     </div>
 
-    <!-- 第二行：类全名、class 数、耗时 -->
+    <!-- 第二行：类全名（一次热更多个文件时逐个列出）、class 数、耗时 -->
     <div class="rec-line">
-      <code>{{ props.view.record.className }}</code>
+      <code>{{ props.view.record.classNames.join('、') }}</code>
       <span class="muted">{{ props.view.classCountText }}</span>
       <span class="muted">{{ props.view.durationText }}</span>
     </div>
@@ -142,6 +151,22 @@ const reasonTextOf = (status: RunStatus, message: string): string =>
       <span class="grow" />
       <span>{{ props.view.successText }}</span>
     </div>
+
+    <!-- 第四行：本次记下的差异。默认收起，点「查看差异」展开 -->
+    <div v-if="props.view.diffClasses.length > 0" class="rec-line">
+      <button type="button" class="btn mini" data-action="toggle-diff" @click="diffOpen = !diffOpen">
+        {{ diffOpen ? '收起差异' : '查看差异' }}
+      </button>
+      <span class="mono">
+        <span class="ok-text">+{{ props.view.diffAdded }}</span>
+        <span class="danger-text">−{{ props.view.diffRemoved }}</span>
+      </span>
+      <span class="faint">新增 / 删除行</span>
+    </div>
+    <div v-else class="rec-line">
+      <span class="faint">未记录差异（服务器未开启「提交前对比」，或这条是旧记录）</span>
+    </div>
+    <LedgerDiffView v-if="diffOpen" :classes="props.view.diffClasses" />
   </div>
 </template>
 

@@ -20,9 +20,14 @@ export default [
 
   // 选文件：点「点击选择文件」
   { kind: 'click', selector: '.dropzone .btn' },
+  // 选完文件只列出绑定的服务器，不连接；勾选哪台才探测哪台
+  { kind: 'waitFor', selector: '.card.nodes .srv', state: 'visible' },
+  { kind: 'assert', selector: '.card.nodes .srv', text: '未探测' },
+  { kind: 'click', selector: '.card.nodes .srv input' },
   { kind: 'waitFor', selector: '.card.nodes .node', state: 'visible' },
   { kind: 'assert', selector: '.filename', text: 'SaleOrderService.java' },
-  { kind: 'assert', selector: '.kv', text: 'com.example.demo.order.service.SaleOrderService' },
+  // 类全名在文件行里（产物那一行要编译完才有）
+  { kind: 'assert', selector: '.file-row .file-class', text: 'com.example.demo.order.service.SaleOrderService' },
   { kind: 'assert', selector: '.kv', text: 'demo-order' },
   { kind: 'assert', selector: '.card.nodes .srv', text: '192.168.1.101' },
   { kind: 'assert', selector: '.card.nodes .node', text: 'PID 31012' },
@@ -36,4 +41,13 @@ export default [
   { kind: 'assert', selector: '.log-lines', text: 'retransform success' },
   { kind: 'assert', selector: '.card.nodes .node-state', text: '成功' },
   { kind: 'shot', file: '03-执行完成.png' },
+
+  // 拖动分隔条：日志区变高，步骤区相应变矮（窗口高度有限，两边自己分配）
+  { kind: 'drag', selector: '[data-role="log-resizer"]', dy: -70 },
+  { kind: 'waitMs', ms: 200 },
+  { kind: 'shot', file: '04-拖高日志区.png' },
+  // 往下拖回去：日志区矮一些，步骤区能多看一点
+  { kind: 'drag', selector: '[data-role="log-resizer"]', dy: 70 },
+  { kind: 'waitMs', ms: 200 },
+  { kind: 'shot', file: '05-拖回日志区.png' },
 ];

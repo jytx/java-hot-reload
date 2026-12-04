@@ -39,6 +39,8 @@ export interface HostServices {
   readClipboard(): string;
   /** 文件是否存在（粘贴路径、恢复上次选择的文件时校验） */
   fileExists(path: string): Promise<boolean>;
+  /** 读一个文本文件的内容（UTF-8）；读不到时为 null */
+  readTextFile(path: string): Promise<string | null>;
   /** 只读探测：进程列表 + java / arthas / boot jar / unzip */
   probe(server: ServerConfig): Promise<ProbeResult>;
   testConnection(server: ServerConfig): Promise<{ ok: boolean }>;
@@ -50,6 +52,8 @@ export interface HostServices {
   execute(buildId: string, targets: TargetProcess[]): Promise<ExecuteResult>;
   /** 中止：编译中则结束 mvn；节点循环中则当前节点做完即停 */
   cancelRun(buildId: string): void;
+  /** 放弃一个批次：只取差异、不执行热更新时清掉批次登记 */
+  discardRun(buildId: string): void;
   listArthasVersions(proxy: string | null): Promise<{ ok: boolean; versions: string[]; error: string | null }>;
   downloadArthas(version: string, mirror: ArthasMirror, proxy: string | null): Promise<{ ok: boolean; path: string; error: string | null }>;
   listLocalPackages(): Promise<LocalPackage[]>;

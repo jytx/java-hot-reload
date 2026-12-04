@@ -1,12 +1,13 @@
 /**
- * @file 热更新页的类型定义与纯规则：状态形状、拦截条件、结果汇总
+ * @file 热更新页的类型定义与纯规则：状态形状、结果汇总
  *
  * 这里全是「不改入参、不碰全局状态」的纯函数与类型，与热更新页绑定，所以放在页签目录下
  * （实施约定 §4：页签专属的格式化函数放各自的 src/components/<页签>/ 下）。
- * 文案格式化在同目录的 hot-format.ts；状态机在 src/composables/useHotRun*.ts。
+ * 文案格式化在同目录的 hot-format.ts；执行前的检查在 src/composables/hot/run-preflight.ts；
+ * 状态机在 src/composables/useHotRun*.ts。
  */
 import type { Ref } from 'vue';
-import type { ProjectConfig, ServerConfig } from '../../types/config';
+import type { ModuleBinding, ProjectConfig, ServerConfig } from '../../types/config';
 import type {
   ClassFileInfo,
   DiffSource,
@@ -16,10 +17,6 @@ import type {
   TargetProcess,
 } from '../../types/run';
 import type { ProbeProcess, ServerEnvInfo } from '../../types/probe';
-import type { IdentifiedTarget } from '../../core/java-path';
-import { ownerBlockReason } from '../../core/process-match';
-import { effectiveUserOf } from '../../core/server-identity';
-import { javaMajorOfJdkHome, parseJavaMajorVersion } from '../../core/java-version';
 
 /** 热更新页的阶段 */
 export type HotPhase =
@@ -30,6 +27,13 @@ export type HotPhase =
   | 'confirming'
   | 'executing'
   | 'finished';
+
+/**
+ * 一轮运行的目的
+ * - execute：完整热更 —— prepare 之后按环境决定弹确认框还是直接替换，最后记台账；
+ * - preview：只取差异 —— prepare 之后弹出只读的差异框就收场，不替换任何 class，也不记台账。
+ */
+export type RunMode = 'execute' | 'preview';
 
 /**
  * 这个阶段里能不能换文件、重新探测、改勾选
@@ -89,20 +93,49 @@ export interface RunResult {
 export interface RunConfirmation {
   readonly targets: readonly TargetProcess[];
   readonly servers: readonly ServerConfig[];
-  readonly className: string;
+  /** 本次要热更的全部类全名 */
+  readonly classNames: readonly string[];
   readonly classCount: number;
   readonly startedAt: number;
 }
 
-/** 从文件路径识别出来的目标：项目、模块、类（识别规则在 core/java-path.ts 的 identifyTarget） */
-export type HotTarget = IdentifiedTarget;
+/** 已选的一个 Java 文件与识别出的类 */
+export interface HotFile {
+  /** 规范化后的绝对路径 */
+  readonly path: string;
+  /** 类全名 */
+  readonly className: string;
+}
+
+/**
+ * 已选文件共同归属的项目与模块
+ * 一次只能热更同一个模块的文件（目标节点是按模块探测的），所以全部文件共用这一份
+ */
+export interface HotTarget {
+  /** 识别出的项目 */
+  readonly project: ProjectConfig | null;
+  /** 识别出的模块绑定；模块还没绑定到项目里时为 null */
+  readonly module: ModuleBinding | null;
+  /** 识别出的模块目录（相对工程根） */
+  readonly moduleName: string;
+}
+
+/** 还没有任何选择时的目标 */
+export const EMPTY_HOT_TARGET: HotTarget = { project: null, module: null, moduleName: '' };
 
 /** 热更新页的全部响应式状态：流程模块都通过它读写 */
 export interface HotState {
-  readonly filePath: Ref<string>;
+  /** 已选的文件（按加入的顺序；全部属于同一个模块） */
+  readonly files: Ref<HotFile[]>;
   readonly fileError: Ref<string>;
   readonly moduleNotice: Ref<string>;
   readonly target: Ref<HotTarget>;
+  /** 模块绑定的服务器（本地配置，不需要连服务器就能列出来） */
+  readonly boundServers: Ref<readonly ServerConfig[]>;
+  /** 用户勾选、要探测并纳入本次热更的服务器 id */
+  readonly selectedServerIds: Ref<readonly string[]>;
+  /** 页面上的探测结果是按哪一份绑定探测出来的（空串 = 还没探测过） */
+  readonly probedBindingKey: Ref<string>;
   readonly probes: Ref<ServerProbe[]>;
   readonly nodes: Ref<HotNode[]>;
   readonly phase: Ref<HotPhase>;
@@ -111,6 +144,8 @@ export interface HotState {
   readonly majorVersion: Ref<number | null>;
   readonly diffs: Ref<DiffSource[]>;
   readonly confirmVisible: Ref<boolean>;
+  /** 「代码差异」预览框是否显示：只取差异、不执行热更新的那一轮 */
+  readonly diffPreviewVisible: Ref<boolean>;
   /** 本次执行的只读快照；确认框展示与实际执行都以它为准 */
   readonly confirmation: Ref<RunConfirmation | null>;
   readonly result: Ref<RunResult | null>;
@@ -122,132 +157,59 @@ export interface HotState {
 }
 
 /**
- * 清空上一次执行留下的状态（换文件、重新探测时调用）：节点、探测结果、结果条与流水线都回到起点
+ * 清掉上一轮的探测结果（重新探测时调用）：节点、探测结果、结果条与流水线都回到起点
+ *
+ * 不动用户勾选的服务器：重新探测的正是用户已经选好的那几台。
  * @param state - 页面状态
  */
-export const resetRunStateOf = (state: HotState): void => {
+export const resetProbeStateOf = (state: HotState): void => {
   state.nodes.value = [];
   state.probes.value = [];
-  state.classFiles.value = [];
-  state.majorVersion.value = null;
-  state.diffs.value = [];
-  state.confirmVisible.value = false;
-  state.confirmation.value = null;
-  state.result.value = null;
-  state.lastRunNodes.value = [];
-  state.ledgerSaved.value = false;
-  state.stages.value = { compile: 'idle', upload: 'idle', hash: 'idle', replace: 'idle' };
+  resetRoundStateOf(state);
   state.phase.value = 'idle';
 };
 
 /**
- * 目标 JVM 的主版本号：取所选节点所在服务器的最小值
+ * 清空上一次执行留下的状态（换文件、重新探测时调用）：节点、探测结果、服务器勾选、结果条与流水线都回到起点
+ * @param state - 页面状态
+ */
+export const resetRunStateOf = (state: HotState): void => {
+  resetProbeStateOf(state);
+  state.selectedServerIds.value = [];
+};
+
+/**
+ * 新一轮运行开始前清空上一轮的结果。
+ * 节点与探测结果不在这里清：那两项由重新识别与重新探测负责，清了会让目标凭空消失。
+ * @param state - 页面状态
+ */
+export const resetRoundStateOf = (state: HotState): void => {
+  state.logs.value = [];
+  state.classFiles.value = [];
+  state.majorVersion.value = null;
+  state.diffs.value = [];
+  state.confirmVisible.value = false;
+  state.diffPreviewVisible.value = false;
+  state.confirmation.value = null;
+  state.result.value = null;
+  state.ledgerSaved.value = false;
+  state.lastRunNodes.value = [];
+  state.stages.value = { compile: 'idle', upload: 'idle', hash: 'idle', replace: 'idle' };
+};
+
+/**
+ * 清掉上一轮的产物与结果（文件重新识别之后用）。
  *
- * class 必须兼容所有目标 JVM，所以约束来自版本最老的那台，不能取最大值。
- * 任何一台选中服务器取不到版本号都返回 null：不能把未知版本排除在约束之外，
- * 否则可能把高版本 class 推给一台更老的 JVM。
- * @param selected - 勾选的节点
- * @param probes - 各服务器的探测结果
- * @returns 主版本号；任一选中服务器探测不到时为 null
+ * 产物是上一次编译出来的，类全名变了就与它对不上号；结果条与台账标记也跟着失效。
+ * 节点与探测结果不动：模块归属没变，目标节点还是那些。
+ * @param state - 页面状态
  */
-export const targetJavaMajorOf = (
-  selected: readonly HotNode[],
-  probes: readonly ServerProbe[],
-): number | null => {
-  const majors: number[] = [];
-  for (const node of selected) {
-    const probe = probes.find((item) => item.serverId === node.target.serverId);
-    const major = parseJavaMajorVersion(probe?.env?.javaVersion ?? null);
-    if (major === null) return null;
-    majors.push(major);
-  }
-  return majors.length === 0 ? null : Math.min(...majors);
-};
-
-/**
- * 执行前的三道拦截：服务器上没有 Arthas 版本、登录用户既不是 root 也不是进程属主、
- * 编译用的 JDK 比目标 JVM 新（class 主版本号会高于目标 JVM）
- * @param selected - 勾选的节点
- * @param probes - 各服务器的探测结果
- * @param servers - 全部服务器
- * @param project - 识别出的项目
- * @returns 拦截原因；没有问题时为 null
- */
-export const preflightReasonOf = (
-  selected: readonly HotNode[],
-  probes: readonly ServerProbe[],
-  servers: readonly ServerConfig[],
-  project: ProjectConfig | null,
-): string | null => {
-  if (selected.length === 0) return '没有勾选任何节点';
-  for (const node of selected) {
-    const server = servers.find((item) => item.id === node.target.serverId);
-    if (server === undefined) continue;
-    const probe = probes.find((item) => item.serverId === server.id);
-    if (probe === undefined || probe.status !== 'ok' || probe.env === null) continue;
-    if (!probe.env.bootJarExists) {
-      return `${server.name} 上没有 arthas-boot.jar，请到「服务器」页检查 boot jar 路径后再执行`;
-    }
-    if (probe.env.arthasVersions.length === 0) {
-      return `${server.name} 上没有安装 Arthas（登录用户 ~/.arthas/lib 下没有任何版本），请到「Arthas」页安装后再执行`;
-    }
-    const reason = ownerBlockReason(effectiveUserOf(server.username, server.startText), {
-      pid: node.target.pid,
-      user: node.target.user,
-      command: node.target.command,
-      startedAt: node.target.startedAt,
-    });
-    if (reason !== null) return reason;
-  }
-  const target = targetJavaMajorOf(selected, probes);
-  if (target === null) {
-    return '无法确定目标 JVM 的 Java 版本，请重新探测并检查服务器 java -version 后再执行';
-  }
-  if (project !== null) {
-    const jdkMajor = javaMajorOfJdkHome(project.javaHome);
-    if (jdkMajor !== null && jdkMajor > target) {
-      return `项目用的 JDK 是 Java ${jdkMajor}，目标节点是 Java ${target}：编译产物的 class 主版本号会高于目标 JVM，执行会被拒绝。请把项目的 JAVA_HOME 换成 JDK ${target} 或更低`;
-    }
-  }
-  return null;
-};
-
-/**
- * 参与本次热更新的服务器：按勾选的节点去重
- * @param selected - 勾选的节点
- * @param servers - 全部服务器
- * @returns 服务器列表
- */
-export const uniqueServersOf = (
-  selected: readonly HotNode[],
-  servers: readonly ServerConfig[],
-): ServerConfig[] => {
-  const ids = new Set(selected.map((node) => node.target.serverId));
-  return servers.filter((server) => ids.has(server.id));
-};
-
-/**
- * 需要取差异的节点：每台生产服务器的第一个选中节点（实施约定 §5.6）
- * @param selected - 勾选的节点
- * @param servers - 全部服务器
- * @returns 取差异用的节点
- */
-export const previewNodesOf = (
-  selected: readonly HotNode[],
-  servers: readonly ServerConfig[],
-): TargetProcess[] => {
-  const prodIds = new Set(
-    servers.filter((server) => server.env === 'prod').map((server) => server.id),
-  );
-  const taken = new Set<string>();
-  const result: TargetProcess[] = [];
-  for (const node of selected) {
-    if (!prodIds.has(node.target.serverId)) continue;
-    if (taken.has(node.target.serverId)) continue;
-    taken.add(node.target.serverId);
-    result.push(node.target);
-  }
-  return result;
+export const resetArtifactsOf = (state: HotState): void => {
+  state.classFiles.value = [];
+  state.majorVersion.value = null;
+  state.result.value = null;
+  state.ledgerSaved.value = false;
+  state.stages.value = { compile: 'idle', upload: 'idle', hash: 'idle', replace: 'idle' };
 };
 
 /**

@@ -116,7 +116,7 @@ export const useArthasProbe = (): ArthasProbe => {
       return {
         serverId: server.id,
         serverName: server.name,
-        env: server.env,
+        compareBeforeApply: server.compareBeforeApply,
         installedVersions: env?.arthasVersions ?? [],
         bootJarMajorVersion: env?.bootJarMajorVersion ?? null,
         bootJarExists: env?.bootJarExists ?? false,

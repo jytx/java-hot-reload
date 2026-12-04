@@ -23,7 +23,7 @@ import {
   onRunLog,
   onRunNode,
   onDownloadProgress,
-  pickFile,
+  pickFiles,
   pickDirectory,
   getPathForFile,
   setExpendHeight,
@@ -36,12 +36,14 @@ import {
 const makeFakeServices = (): HostServices => ({
   readClipboard: vi.fn(() => 'clip-text'),
   fileExists: vi.fn().mockResolvedValue(true),
+  readTextFile: vi.fn().mockResolvedValue('package a;'),
   probe: vi.fn().mockResolvedValue({ ok: false, error: '尚未实现' }),
   testConnection: vi.fn().mockResolvedValue({ ok: true }),
   scanModules: vi.fn().mockResolvedValue({ moduleDirs: ['demo-order'] }),
   prepare: vi.fn().mockRejectedValue(new Error('尚未实现')),
   execute: vi.fn().mockResolvedValue({ nodes: [], cancelled: false }),
   cancelRun: vi.fn(),
+  discardRun: vi.fn(),
   listArthasVersions: vi.fn().mockResolvedValue({ ok: true, versions: ['3.7.3'], error: null }),
   downloadArthas: vi.fn().mockResolvedValue({ ok: true, path: '/data/a.zip', error: null }),
   listLocalPackages: vi.fn().mockResolvedValue([]),
@@ -104,7 +106,7 @@ describe('宿主不可用时的行为', () => {
     expect(readClipboard()).toBe('');
     expect(() => cancelRun('b1')).not.toThrow();
     expect(() => openDataDir()).not.toThrow();
-    expect(pickFile('标题', '', [])).toEqual([]);
+    expect(pickFiles('标题', '', [])).toEqual([]);
     expect(pickDirectory('标题', '')).toEqual([]);
     expect(getPathForFile(new File([''], 'B.java'))).toBe('');
     expect(openPath('/a')).toEqual({ success: false, error: '宿主环境不可用' });
@@ -235,14 +237,14 @@ describe('事件订阅', () => {
 });
 
 describe('utools 直通', () => {
-  it('pickFile：标题、初始目录、类型过滤原样传入，并固定为选文件', () => {
+  it('pickFiles：标题、初始目录、类型过滤原样传入，固定为选文件且可多选', () => {
     window.utools = makeFakeUtools(['/a/B.java']);
     const filters = [{ name: 'Java 源文件', extensions: ['java'] }];
-    expect(pickFile('选择 Java 文件', '/a', filters)).toEqual(['/a/B.java']);
+    expect(pickFiles('选择 Java 文件', '/a', filters)).toEqual(['/a/B.java']);
     expect(window.utools.showOpenDialog).toHaveBeenCalledWith({
       title: '选择 Java 文件',
       defaultPath: '/a',
-      properties: ['openFile'],
+      properties: ['openFile', 'multiSelections'],
       filters,
     });
   });
@@ -259,7 +261,7 @@ describe('utools 直通', () => {
 
   it('用户取消（返回 undefined）时得到空数组', () => {
     window.utools = makeFakeUtools(undefined);
-    expect(pickFile('标题', '', [])).toEqual([]);
+    expect(pickFiles('标题', '', [])).toEqual([]);
     expect(pickDirectory('标题', '')).toEqual([]);
   });
 

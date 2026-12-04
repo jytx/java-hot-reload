@@ -1,9 +1,9 @@
 /**
- * @file 界面走查的输入类步骤：键盘事件、下拉选项、拖拽文件
+ * @file 界面走查的输入类步骤：键盘事件、下拉选项、拖拽文件、拖动元素
  *
  * 从 ui-check-steps.mjs 拆出来（那个文件已接近 300 行的上限）。
- * 三种步骤对应热更新页选文件的三条路径：「粘贴路径后回车」要键盘事件、
- * 版本与镜像的下拉要选选项、拖拽选文件要拖放事件。
+ * 四种步骤对应热更新页选文件的三条路径与页面上的拖动：「粘贴路径后回车」要键盘事件、
+ * 版本与镜像的下拉要选选项、拖拽选文件要拖放事件、热更新页的分隔条要真实拖动。
  *
  * 关于拖拽的边界：无头环境里没法模拟从操作系统拖入真实文件（那要 Electron 的 webUtils.getPathForFile），
  * 所以 drop 步骤是在页面里构造 DataTransfer 并派发 drop 事件：能验证「拖放处理器被触发、界面有反应」，
@@ -112,4 +112,45 @@ export const runDrop = async (/** @type {PageContext} */ ctx, /** @type {{ selec
     throw new Error(`拖放失败（${step.selector}）：${result}`);
   }
   return `${step.selector} 拖入 ${step.files.length} 个文件`;
+};
+
+/**
+ * 拖动元素：按住左键往上（或往下）拖 dy 像素后松开
+ *
+ * 用真实的鼠标事件（CDP Input.dispatchMouseEvent），不是页面里派发合成事件：
+ * 分隔条这类交互要的就是真实按下—移动—松开的顺序。
+ * @param {PageContext} ctx - 执行上下文
+ * @param {{ selector: string, dy: number }} step - 步骤
+ * @returns {Promise<string>} 描述
+ */
+export const runDrag = async (/** @type {PageContext} */ ctx, /** @type {{ selector: string, dy: number }} */ step) => {
+  const outcome = await ctx.cdp.send('Runtime.evaluate', {
+    expression: `(() => {
+      const element = document.querySelector(${JSON.stringify(step.selector)});
+      if (element === null) return 'no-element';
+      const box = element.getBoundingClientRect();
+      if (box.width === 0 || box.height === 0) return 'not-visible';
+      return 'ok:' + Math.round(box.left + box.width / 2) + ',' + Math.round(box.top + box.height / 2);
+    })()`,
+    returnByValue: true,
+  });
+  const result = String(outcome.result.value ?? '');
+  if (!result.startsWith('ok:')) {
+    throw new Error(`拖动失败（${step.selector}）：${result}`);
+  }
+  const [x, y] = result.slice(3).split(',').map(Number);
+  await ctx.cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+  // 分几步移动：一步到位的拖动有些实现会漏掉中间事件
+  const steps = 5;
+  for (let index = 1; index <= steps; index += 1) {
+    await ctx.cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x,
+      y: y + (step.dy * index) / steps,
+      button: 'left',
+      buttons: 1,
+    });
+  }
+  await ctx.cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y: y + step.dy, button: 'left', buttons: 0, clickCount: 1 });
+  return `${step.selector} 拖动 ${step.dy} 像素`;
 };

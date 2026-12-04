@@ -11,6 +11,8 @@ import { generateId } from '../../types/config';
 import { useConfig } from '../useConfig';
 import type { HotState } from '../../components/hot/hot-rules';
 import type { LogPusher } from '../useHotRun.events';
+import { DIFF_CONTEXT_LINES } from '../../core/diff-view';
+import { buildLedgerDiffs } from '../../core/ledger/diff';
 
 /** 写台账的函数：返回有没有真的写进去 */
 export type LedgerWriter = (nodeResults: readonly NodeResult[], durationMs: number) => boolean;
@@ -36,11 +38,15 @@ export const createLedgerWriter = (state: HotState, pushLog: LogPusher): LedgerW
     projectId: project.id,
     projectName: project.name,
     moduleDir: module.moduleDir,
-    className: state.target.value.className,
+    // 以执行那一刻页面上的文件列表为准：一次热更多个文件时一条记录里有多个类
+    classNames: state.files.value.map((file) => file.className),
     classFiles: state.classFiles.value.map((item) => item.name),
     nodes: [...nodeResults],
     durationMs,
     released: false,
+    // 本次热更的代码差异（行级）：开了「提交前对比」的服务器在替换前取了差异，
+    // 这里一并记下来，事后在台账里能看出「这次到底改了什么」
+    diffs: buildLedgerDiffs(state.diffs.value, DIFF_CONTEXT_LINES),
   };
   const config = useConfig();
   try {

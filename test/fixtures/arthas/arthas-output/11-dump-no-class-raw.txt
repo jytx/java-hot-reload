@@ -1,0 +1,23 @@
+[INFO] JAVA_HOME: /Library/Java/JavaVirtualMachines/zulu-8.jdk/Contents/Home/jre
+[INFO] arthas-boot version: 3.7.2
+[INFO] Process 60525 already using port 36597
+[INFO] arthas home: /tmp/arthas-lab/pkg
+[INFO] The target process already listen port 36597, skip attach.
+[INFO] arthas-client connect 127.0.0.1 36597
+[1;31m  ,---.  [1;33m,------. [1;36m,--------.[1;35m,--.  ,--.[1;32m  ,---.  [1;34m ,---.  [0m                         
+[1;31m /  O  \ [1;33m|  .--. '[1;36m'--.  .--'[1;35m|  '--'  |[1;32m /  O  \ [1;34m'   .-' [0m                         
+[1;31m|  .-.  |[1;33m|  '--'.'[1;36m   |  |   [1;35m|  .--.  |[1;32m|  .-.  |[1;34m`.  `-. [0m                         
+[1;31m|  | |  |[1;33m|  |\  \ [1;36m   |  |   [1;35m|  |  |  |[1;32m|  | |  |[1;34m.-'    |[0m                         
+[1;31m`--' `--'[1;33m`--' '--'[1;36m   `--'   [1;35m`--'  `--'[1;32m`--' `--'[1;34m`-----' [0m                         
+
+wiki       https://arthas.aliyun.com/doc                                        
+tutorials  https://arthas.aliyun.com/doc/arthas-tutorials.html                  
+version    3.7.2                                                                
+main_class demo3.SinkApp                                                        
+pid        60525                                                                
+time       2026-12-03 15:06:39                                                  
+
+[arthas@60525]$ dump -c 4e0e2f2a -d /tmp/hotdeploy-sample/A-1/hr-dump demo3.NotE xist | plaintext
+Affect(row-cnt:0) cost in 3 ms.
+No class found for: demo3.NotExist
+[arthas@60525]$ 

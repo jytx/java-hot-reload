@@ -14,6 +14,9 @@ export default [
   { kind: 'open', query: { pick: JAVA_FILE } },
   { kind: 'waitFor', selector: '.dropzone', state: 'visible' },
   { kind: 'click', selector: '.dropzone .btn' },
+  // 选完文件只列出服务器，勾选后才探测
+  { kind: 'waitFor', selector: '.card.nodes .srv', state: 'visible' },
+  { kind: 'click', selector: '.card.nodes .srv input' },
   { kind: 'waitFor', selector: '.card.nodes .node', state: 'visible' },
 
   // 点节点行：打开详情弹窗

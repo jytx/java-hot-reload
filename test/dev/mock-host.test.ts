@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_MOCK_OPTIONS } from '../../src/dev/mock-config';
 import { installMockHost, installMockHostFromUrl, type MockHost } from '../../src/dev/mock-host';
 import { MOCK_JAVA_FILE, MOCK_PROJECT_ROOT, MOCK_SERVER_IDS } from '../../src/dev/mock-data';
-import { STORAGE_KEYS, loadLastFile, loadLedger, loadProjects, loadServers } from '../../src/core/storage';
+import { STORAGE_KEYS, loadLastFiles, loadLedger, loadProjects, loadServers } from '../../src/core/storage';
 import { matchProcesses } from '../../src/core/process-match';
 import { useNav } from '../../src/composables/useNav';
 import type { OpenDialogOptions } from '../../src/types/host';
@@ -14,8 +14,8 @@ import { collectEvents, settleWith, tick, type EventCollector } from './mock-hel
 
 /** 契约 HostServices 的全部能力名 */
 const SERVICE_NAMES: readonly string[] = [
-  'readClipboard', 'fileExists', 'probe', 'testConnection', 'scanModules', 'prepare', 'execute', 'cancelRun',
-  'listArthasVersions', 'downloadArthas', 'listLocalPackages', 'pushArthas', 'openDataDir',
+  'readClipboard', 'fileExists', 'readTextFile', 'probe', 'testConnection', 'scanModules', 'prepare', 'execute', 'cancelRun',
+  'discardRun', 'listArthasVersions', 'downloadArthas', 'listLocalPackages', 'pushArthas', 'openDataDir',
 ];
 
 /** 设置当前页面的 URL（happy-dom 提供的接口，浏览器类型声明里没有） */
@@ -57,10 +57,15 @@ describe('安装', () => {
 
     const servers = loadServers();
     expect(servers.map((server) => [server.host, server.env])).toEqual([
-      ['192.168.1.101', 'test'],
-      ['192.168.1.102', 'test'],
-      ['192.168.1.103', 'prod'],
-      ['192.168.1.104', 'prod'],
+      ['192.168.1.101', '测试'],
+      ['192.168.1.102', '测试'],
+      ['192.168.1.103', '生产'],
+      ['192.168.1.104', '生产'],
+    ]);
+    // 生产的那两台开着提交前对比
+    expect(servers.filter((server) => server.compareBeforeApply).map((server) => server.host)).toEqual([
+      '192.168.1.103',
+      '192.168.1.104',
     ]);
     const projects = loadProjects();
     expect(projects.map((project) => project.name)).toEqual(['DemoProject']);
@@ -75,7 +80,7 @@ describe('安装', () => {
       ['demo-order', true],
     ]);
     expect(ledger[0].nodes.map((node) => node.status)).toEqual(['ok', 'ok', 'ok', 'failed', 'skipped']);
-    expect(loadLastFile()).toBe('');
+    expect(loadLastFiles()).toEqual([]);
   });
 
   it('prod=1：生产服务器绑进模块并预装 Arthas，生产确认框那条链路不用先去别的页面配置', async () => {
@@ -217,8 +222,8 @@ describe('services', () => {
         targetJavaMajorVersion: 8,
         project,
         module: project.modules[0],
-        javaFile: MOCK_JAVA_FILE,
-        className: 'com.example.demo.order.service.SaleOrderService',
+        javaFiles: [MOCK_JAVA_FILE],
+        classNames: ['com.example.demo.order.service.SaleOrderService'],
         servers,
         previewNodes: [],
       }),

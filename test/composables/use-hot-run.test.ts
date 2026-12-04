@@ -22,14 +22,29 @@ afterEach(() => {
 });
 
 describe('选文件与识别', () => {
-  it('选好文件后自动认出项目、模块与类，并探测出目标节点（默认全选）', async () => {
+  it('选好文件后自动认出项目、模块与类，并列出绑定的服务器（不连接服务器）', async () => {
     const hot = useHotRun();
     await hot.submit(SAMPLE);
 
     expect(hot.fileError.value).toBe('');
     expect(hot.project.value?.name).toBe('DemoProject');
     expect(hot.module.value?.moduleDir).toBe('demo-order');
-    expect(hot.className.value).toBe('com.example.demo.order.service.SaleOrderService');
+    expect(hot.classNames.value).toEqual(['com.example.demo.order.service.SaleOrderService']);
+    // 服务器是本地配置，直接列出来；探测要等用户勾选
+    expect(hot.boundServers.value.map((server) => server.id)).toEqual(['s1']);
+    expect(host.probe).not.toHaveBeenCalled();
+    expect(hot.nodes.value).toHaveLength(0);
+  });
+
+  it('勾选服务器后才探测：探到的节点默认全选', async () => {
+    const hot = useHotRun();
+    await hot.submit(SAMPLE);
+    expect(host.probe).not.toHaveBeenCalled();
+
+    await hot.selectAll();
+
+    expect(host.probe).toHaveBeenCalledTimes(1);
+    expect(hot.selectedServerIds.value).toEqual(['s1']);
     expect(hot.nodes.value.map((node) => node.target.pid)).toEqual([31012, 31055]);
     expect(hot.nodes.value.every((node) => node.selected)).toBe(true);
     expect(hot.selectionText.value).toBe('1 台服务器，2 个节点');
@@ -80,7 +95,7 @@ describe('选文件与识别', () => {
     await hot.init();
 
     expect(host.readClipboard).toHaveBeenCalled();
-    expect(hot.filePath.value).toBe(SAMPLE);
+    expect(hot.files.value.map((file) => file.path)).toEqual([SAMPLE]);
     expect(hot.project.value?.name).toBe('DemoProject');
   });
 
@@ -92,15 +107,16 @@ describe('选文件与识别', () => {
     await hot.init();
 
     expect(host.readClipboard).toHaveBeenCalled();
-    expect(hot.filePath.value).toBe(other);
+    // 切换是替换整个列表：原来的 SAMPLE 不在了
+    expect(hot.files.value.map((file) => file.path)).toEqual([other]);
   });
 
   it('剪贴板里没有可用路径时，恢复上次选择的文件', async () => {
-    useConfig().saveLastFile(SAMPLE);
+    useConfig().saveLastFiles([SAMPLE]);
     const hot = useHotRun();
     await hot.init();
 
-    expect(hot.filePath.value).toBe(SAMPLE);
+    expect(hot.files.value.map((file) => file.path)).toEqual([SAMPLE]);
     expect(hot.project.value?.name).toBe('DemoProject');
   });
 
@@ -109,40 +125,46 @@ describe('选文件与识别', () => {
     window.utools = { ...host.utools, getPathForFile: (): string => SAMPLE };
     const hot = useHotRun();
     const file = new File([''], 'SaleOrderService.java', { type: 'text/plain' });
-    await hot.drop(file);
+    await hot.drop([file]);
 
-    expect(hot.filePath.value).toBe(SAMPLE);
-    expect(hot.nodes.value).toHaveLength(2);
+    expect(hot.files.value.map((item) => item.path)).toEqual([SAMPLE]);
+    expect(hot.boundServers.value.map((server) => server.id)).toEqual(['s1']);
+    // 拖进来也不会自动连服务器
+    expect(host.probe).not.toHaveBeenCalled();
   });
 });
 
 describe('节点勾选', () => {
-  it('全不选 / 全选 / 仅首个节点', async () => {
+  it('全选 / 全不选针对服务器：全选会逐台探测，全不选把机器排除在外', async () => {
     const hot = useHotRun();
     await hot.submit(SAMPLE);
+
+    await hot.selectAll();
+    expect(hot.selectedNodes.value).toHaveLength(2);
 
     hot.selectNone();
     expect(hot.selectedNodes.value).toHaveLength(0);
-    hot.selectAll();
-    expect(hot.selectedNodes.value).toHaveLength(2);
-    hot.selectFirstOnly();
-    expect(hot.selectedNodes.value.map((node) => node.target.pid)).toEqual([31012]);
+    expect(hot.selectedServerIds.value).toEqual([]);
   });
 
-  it('点服务器的勾选框，整台服务器的节点一起勾上/取消', async () => {
+  it('点服务器的勾选框：勾上就探测它，取消就把它排除在外', async () => {
     const hot = useHotRun();
     await hot.submit(SAMPLE);
 
-    hot.selectNone();
-    hot.toggleServer('s1');
+    await hot.toggleServer('s1');
+    expect(host.probe).toHaveBeenCalledTimes(1);
+    expect(hot.selectedServerIds.value).toEqual(['s1']);
     expect(hot.selectedNodes.value).toHaveLength(2);
-    hot.toggleServer('s1');
+
+    await hot.toggleServer('s1');
+    expect(hot.selectedServerIds.value).toEqual([]);
     expect(hot.selectedNodes.value).toHaveLength(0);
   });
 
   it('点单个节点的勾选框，只影响那一个节点', async () => {
     const hot = useHotRun();
     await hot.submit(SAMPLE);
+    await hot.selectAll();
 
     hot.toggleNode('s1', 31012);
     expect(hot.selectedNodes.value.map((node) => node.target.pid)).toEqual([31055]);

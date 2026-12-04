@@ -32,7 +32,8 @@ export interface ServerStub {
   password: string;
   privateKeyPath: string;
   passphrase: string;
-  env: 'test' | 'prod';
+  /** 环境标记（自由文本，preload 侧不读它，只当标签） */
+  env: string;
   javaPath: string;
   bootJarPath: string;
   arthasVersion: string;
@@ -66,7 +67,7 @@ export const makeServer = (overrides: Partial<ServerStub>): ServerStub => ({
   password: 'secret',
   privateKeyPath: '',
   passphrase: '',
-  env: 'test',
+  env: '测试',
   javaPath: 'java',
   bootJarPath: '/app/arthas/arthas-boot.jar',
   arthasVersion: '',
@@ -97,14 +98,27 @@ export const makeTarget = (overrides: Partial<TargetStub>): TargetStub => ({
  */
 export const makeProjectRoot = async (majorVersion: number): Promise<string> => {
   const root = await mkdtemp(join(tmpdir(), 'hr-project-'));
-  const classDir = join(root, 'demo-order', 'target', 'classes', 'com', 'x');
+  await addClass(root, 'com.x.A', majorVersion);
+  return root;
+};
+
+/**
+ * 往临时工程里补一个类的产物：<root>/demo-order/target/classes/<包路径>/<简名>.class
+ * （一次热更多个类的用例要先造出多个类的产物）
+ * @param root - 工程根目录
+ * @param className - 类全名
+ * @param majorVersion - class 主版本号
+ */
+export const addClass = async (root: string, className: string, majorVersion: number): Promise<void> => {
+  const packagePath = className.split('.').slice(0, -1).join('/');
+  const simpleName = /** @type {string} */ (className.split('.').pop());
+  const classDir = join(root, 'demo-order', 'target', 'classes', packagePath);
   await mkdir(classDir, { recursive: true });
   const buffer = Buffer.alloc(16);
   buffer.writeUInt32BE(0xcafebabe, 0);
   buffer.writeUInt16BE(0, 4);
   buffer.writeUInt16BE(majorVersion, 6);
-  await writeFile(join(classDir, 'A.class'), buffer);
-  return root;
+  await writeFile(join(classDir, `${simpleName}.class`), buffer);
 };
 
 /** 远端应答的开关 */
@@ -115,8 +129,8 @@ export interface ResponderOptions {
   classNotLoaded: boolean;
   /** retransform 失败 */
   retransformFails: boolean;
-  /** jad 执行失败 */
-  jadFails: boolean;
+  /** dump 执行失败（类未被加载） */
+  dumpFails: boolean;
   /** 上传根目录 `stat -c '%U %a %F'` 的回答；不给就是「登录用户自己的 755 目录」 */
   workDirStat?: string;
   /**
@@ -124,7 +138,30 @@ export interface ResponderOptions {
    * 不给就按登录用户 root 回答。
    */
   dirOwner?: string;
+  /** sc -d 对某些类回答的 classLoaderHash（类全名 → hash）；不在表里的类用样本里的 70dea4e */
+  hashByClass?: Readonly<Record<string, string>>;
+  /** retransform 成功输出里的 size；不给就按这一条命令引用的 class 文件数回答（与真实的 Arthas 一致） */
+  retransformSize?: number;
+  /** 这些类的 dump 执行失败（类全名） */
+  dumpFailsOn?: readonly string[];
+  /** 这些类 sc -d 说未被加载（类全名）；classNotLoaded 是对全部类 */
+  notLoadedClasses?: readonly string[];
 }
+
+/** 样本 01 里的 classLoaderHash */
+const SAMPLE_HASH = '70dea4e';
+
+/**
+ * 从 arthas-boot 命令里取出要执行的 Arthas 命令的类全名（最后一个参数）
+ * 命令形如 `bash -c '…' hr 120 java /app/arthas-boot.jar 3.7.3 93015 51012 'sc -d com.x.A'`：
+ * Arthas 命令整体在最后一个单引号参数里，类全名是它的最后一段
+ * @param command - 远端命令
+ * @returns 类全名；取不到时为空串
+ */
+export const classArgOf = (command: string): string => {
+  const match = /'([^']+)'$/.exec(command);
+  return match?.[1]?.split(' ').pop() ?? '';
+};
 
 /**
  * 造一个按命令类型应答的函数
@@ -161,28 +198,39 @@ export const makeResponder = (options: ResponderOptions) => {
     }
     if (command.includes('ls -1')) return { stdout: '3.7.3\n', stderr: '', code: 0 };
     if (command.includes('sc -d')) {
-      return {
-        stdout: options.classNotLoaded ? sample('02-sc-not-loaded-raw.txt') : sample('01-sc-d-raw.txt'),
-        stderr: '',
-        code: 0,
-      };
+      const notLoaded = options.classNotLoaded || (options.notLoadedClasses ?? []).includes(classArgOf(command));
+      if (notLoaded) {
+        return { stdout: sample('02-sc-not-loaded-raw.txt'), stderr: '', code: 0 };
+      }
+      const hash = options.hashByClass?.[classArgOf(command)] ?? SAMPLE_HASH;
+      return { stdout: sample('01-sc-d-raw.txt').split(SAMPLE_HASH).join(hash), stderr: '', code: 0 };
     }
-    if (command.includes('jad ')) {
-      return options.jadFails
-        ? { stdout: '', stderr: 'jad 执行超时\n', code: 1 }
-        : { stdout: sample('09-jad-source-only-raw.txt'), stderr: '', code: 0 };
+    if (command.includes('dump -c ')) {
+      const failed = options.dumpFails || (options.dumpFailsOn ?? []).includes(classArgOf(command));
+      // 失败提示打在 Affect 行之后，arthas-boot 的退出码仍是 0
+      return { stdout: sample(failed ? '11-dump-no-class-raw.txt' : '10-dump-success-raw.txt'), stderr: '', code: 0 };
+    }
+    if (command.includes(' -type f -path ')) {
+      // 参数位：落盘目录、相对路径（包路径/文件名）。落盘位置是 <目录>/<ClassLoader 类名>-<hash>/<相对路径>
+      const args = /'([^']*)' '([^']*)'$/.exec(command);
+      const dumpDir = args?.[1] ?? '/tmp/hr-dump';
+      const relativePath = args?.[2] ?? 'Unknown.class';
+      return { stdout: `${dumpDir}/sun.misc.Launcher$AppClassLoader-${SAMPLE_HASH}/${relativePath}\n`, stderr: '', code: 0 };
     }
     if (command.includes('HrDecompile')) {
-      return { stdout: 'public class A {\n}\n', stderr: '', code: 0 };
+      // 两端都走这一条：落盘目录里的当前运行版本与上传目录里的新版本
+      return command.includes('/hr-dump-')
+        ? { stdout: 'public class A {\n    int current;\n}\n', stderr: '', code: 0 }
+        : { stdout: 'public class A {\n    int fresh;\n}\n', stderr: '', code: 0 };
     }
     if (command.includes('retransform -c')) {
-      return {
-        stdout: options.retransformFails
-          ? sample('05-retransform-fail-struct-raw.txt')
-          : sample('04-retransform-success-raw.txt'),
-        stderr: '',
-        code: 0,
-      };
+      if (options.retransformFails) {
+        return { stdout: sample('05-retransform-fail-struct-raw.txt'), stderr: '', code: 0 };
+      }
+      // 与真实的 Arthas 一致：成功输出里的 size 就是这一条命令引用的 class 文件数；
+      // 要制造「size 对不上」时用 retransformSize 显式指定
+      const size = options.retransformSize ?? (command.match(/\.class'/g) ?? []).length;
+      return { stdout: sample('04-retransform-success-raw.txt').replace('size: 1', `size: ${size}`), stderr: '', code: 0 };
     }
     return { stdout: '', stderr: '', code: 0 };
   };

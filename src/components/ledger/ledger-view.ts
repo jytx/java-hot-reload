@@ -1,11 +1,13 @@
 /**
- * @file 台账页的展示视图：把一条台账记录变成界面上要渲染的结构（按服务器分组的节点结果等）
+ * @file 台账页的展示视图：把一条台账记录变成界面上要渲染的结构（按服务器分组的节点结果、记下的差异等）
  *
  * 归属：台账页组。页签专属的展示逻辑放在页签自己的目录里（实施约定 §4），
- * 通用的格式化与复制文本在 src/core/ledger-format.ts，两者不重复实现同一套规则。
+ * 通用的格式化规则在 src/core/ledger/format.ts，复制文本在 src/core/ledger/text.ts，
+ * 三者不重复实现同一套规则。
  * 全部是纯函数：不改入参、不碰全局状态。
  */
 import type { LedgerRecord } from '../../types/config';
+import type { LedgerDiffLine } from '../../types/diff';
 import type { NodeResult, RunStatus } from '../../types/run';
 import {
   countNodeStatuses,
@@ -16,7 +18,8 @@ import {
   nodeStatusText,
   nodeStatusTone,
   type LedgerTone,
-} from '../../core/ledger-format';
+} from '../../core/ledger/format';
+import { groupLedgerDiffsByClass } from '../../core/ledger/diff';
 
 // ---- 只服务界面显示的格式化（复制文本用不到，放在页签目录里）----
 
@@ -88,6 +91,34 @@ export interface LedgerRecordView {
   readonly successText: string;
   /** 这次运行是不是被中止了（没跑完） */
   readonly aborted: boolean;
+  /** 本次记下的代码差异（按类分节）；没记差异时是空数组 */
+  readonly diffClasses: readonly LedgerDiffClassView[];
+  /** 差异里新增的行数合计 */
+  readonly diffAdded: number;
+  /** 差异里删除的行数合计 */
+  readonly diffRemoved: number;
+}
+
+/** 台账里记的一台服务器上的差异 */
+export interface LedgerDiffServerView {
+  /** 服务器短名（与节点结果那行一致；不是 IPv4 时与全名相同） */
+  readonly serverLabel: string;
+  /** 取差异的那个节点的进程号 */
+  readonly pid: number;
+  /** 取差异失败时的原因；成功时为 null */
+  readonly error: string | null;
+  /** 差异行：变更块及其上下各几行 */
+  readonly lines: readonly LedgerDiffLine[];
+  /** 新增行数 */
+  readonly added: number;
+  /** 删除行数 */
+  readonly removed: number;
+}
+
+/** 台账里记的差异（按类分节）：一次热更多个文件时按类分开看 */
+export interface LedgerDiffClassView {
+  readonly className: string;
+  readonly servers: readonly LedgerDiffServerView[];
 }
 
 /**
@@ -157,19 +188,59 @@ export const groupNodesByServer = (nodes: readonly NodeResult[]): LedgerServerVi
 };
 
 /**
+ * 台账里记的差异的展示视图：按类分节，节内按服务器列出
+ *
+ * 服务器名用节点结果那套短名：同一台机器在两行里显示成两个名字会让人以为是两台。
+ * 节点结果里没有这台服务器时（取到了差异但那个节点没执行）按短名规则自己算一个。
+ * @param record - 台账记录
+ * @param labels - 节点结果那行用的「服务器全名 → 短名」
+ * @returns 按类的差异分节
+ */
+const buildDiffClassViews = (
+  record: LedgerRecord,
+  labels: Map<string, string>,
+): LedgerDiffClassView[] =>
+  groupLedgerDiffsByClass(record.diffs).map((section) => ({
+    className: section.className,
+    servers: section.diffs.map((diff) => ({
+      serverLabel: labels.get(diff.serverName) ?? shortServerLabel(diff.serverName),
+      pid: diff.pid,
+      error: diff.error,
+      lines: diff.lines,
+      added: diff.lines.filter((line) => line.change === 'add').length,
+      removed: diff.lines.filter((line) => line.change === 'del').length,
+    })),
+  }));
+
+/**
  * 把一条记录转成展示视图（界面上每一行记录都用它）
  * @param record - 台账记录
  * @returns 展示视图
  */
 export const buildRecordView = (record: LedgerRecord): LedgerRecordView => {
   const counts = countNodeStatuses(record.nodes);
+  const servers = groupNodesByServer(record.nodes);
+  // 差异里的服务器名沿用节点结果那套短名，两处显示一致
+  const labels = new Map(servers.map((server) => [server.serverName, server.serverLabel]));
+  const diffClasses = buildDiffClassViews(record, labels);
+  let diffAdded = 0;
+  let diffRemoved = 0;
+  for (const section of diffClasses) {
+    for (const server of section.servers) {
+      diffAdded += server.added;
+      diffRemoved += server.removed;
+    }
+  }
   return {
     record,
     timeText: formatRecordTime(record.at),
     durationText: formatDuration(record.durationMs),
     classCountText: formatClassCount(record.classFiles.length),
-    servers: groupNodesByServer(record.nodes),
+    servers,
     successText: formatSuccess(counts),
     aborted: isAbortedRun(counts),
+    diffClasses,
+    diffAdded,
+    diffRemoved,
   };
 };

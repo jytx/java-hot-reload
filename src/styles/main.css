@@ -55,7 +55,7 @@
  * 六、热更新页
  *   步骤分区：.step（.dim 整区置灰）、.step-head、.step-no（序号圆点）、.step-title、.step-hint
  *   步骤 1 文件：.dropzone（.dragover 拖拽悬停高亮）、.drop-main、.drop-sub、.filename、.path、
- *               .kv（dl > div > dt + dd 的「项目 / 模块 / 类 / 产物」信息）
+ *               .kv（dl > div > dt + dd 的「项目 / 模块」信息行；一次热更多个类时产物单独一块：.artifacts）
  *   步骤 2 节点表：.card.nodes、.srv（服务器行）、.node（节点行，.unchecked 整行变淡、.running 执行中底色）、
  *               .node-cmd（命令行）、.node-started（启动时间）、.node-state（状态列）
  *   进程清单：.proc-list（容器）、.proc-list-title（标题）、.proc-list-item（一行）、.proc-list-pid（进程号）、
@@ -615,6 +615,45 @@ code,
 .resultbar.fail { background: #ffebe9; border-color: #ff8182; color: #82071e; }
 .resultbar.info { background: #ddf4ff; border-color: #54aeff; color: #0550ae; }
 
+/* 执行区的编译产物：按类一行（类全名 → 它的 class 文件） */
+.artifacts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+.artifact-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+/* 标签宽度与「项目」「模块」的标签一致，内容起点对齐 */
+.artifact-label { color: var(--muted); width: 30px; flex-shrink: 0; }
+.artifact-class {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* class 文件名占满剩余宽度：放不下时从末尾省略，不把文件名从中间断开 */
+.artifact-names {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow: hidden;
+}
+.artifact-names code { white-space: nowrap; }
+/* 主版本号跟在步骤③标题的统计后面：不换行、不被挤压 */
+.artifact-version { font-size: 12px; flex-shrink: 0; white-space: nowrap; }
+
 /* 执行日志 */
 .logbox {
   border: 1px solid var(--border);
@@ -762,14 +801,17 @@ code,
 input.inp,
 select.inp { width: 100%; }
 input.inp:focus,
-select.inp:focus {
+select.inp:focus,
+textarea.inp:focus {
   outline: none;
   border-color: var(--info);
   box-shadow: 0 0 0 2px #0969da33;
 }
 input.inp:disabled,
-select.inp:disabled { background: var(--bg); color: var(--muted); }
-input.inp::placeholder { color: var(--faint); }
+select.inp:disabled,
+textarea.inp:disabled { background: var(--bg); color: var(--muted); }
+input.inp::placeholder,
+textarea.inp::placeholder { color: var(--faint); }
 .inp.mono { font-family: var(--mono); }
 .inp.invalid { border-color: var(--danger); }
 

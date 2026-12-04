@@ -15,10 +15,10 @@ export default [
   { kind: 'assert', selector: '.toolbar-right [data-action="create"]', text: '新增服务器' },
   { kind: 'assert', selector: '.cards .srv-card:nth-child(1) .card-name', text: '192.168.1.101' },
   { kind: 'assert', selector: '.cards .srv-card:nth-child(1) .card-head', text: 'root@192.168.1.101:22' },
-  { kind: 'assert', selector: '.cards .srv-card:nth-child(1) .card-head .badge', text: '测试环境' },
+  { kind: 'assert', selector: '.cards .srv-card:nth-child(1) .card-head .badge', text: '测试' },
   { kind: 'assert', selector: '.cards .srv-card:nth-child(1) .card-head .badge:nth-of-type(2)', text: '密码' },
   { kind: 'assert', selector: '.cards .srv-card:nth-child(1) .card-foot', text: 'DemoProject：demo-order' },
-  { kind: 'assert', selector: '.cards .srv-card:nth-child(3) .card-head .badge', text: '生产环境' },
+  { kind: 'assert', selector: '.cards .srv-card:nth-child(3) .card-head .badge', text: '生产' },
   { kind: 'shot', file: '01-服务器列表.png' },
 
   // 探测第一台：Arthas 与 Java 版本显示出来

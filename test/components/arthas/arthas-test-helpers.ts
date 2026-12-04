@@ -33,12 +33,13 @@ export const SERVERS = [
   makeServer({ id: 's2', name: '192.168.1.102', host: '192.168.1.102' }),
 ];
 
-/** 一台生产环境的服务器 */
+/** 一台开了提交前对比的服务器（推送它之前要先确认） */
 export const PROD_SERVER = makeServer({
   id: 'prod',
   name: '192.168.1.103',
   host: '192.168.1.103',
-  env: 'prod',
+  env: '生产',
+  compareBeforeApply: true,
 });
 
 /**
