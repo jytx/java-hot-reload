@@ -67,7 +67,7 @@ onUnmounted(() => {
   <div class="logbox fill">
     <div class="log-head">
       <span>执行日志</span>
-      <span class="faint log-hint">拖动上沿可调上方步骤区的高度</span>
+      <span class="faint log-hint">拖动上沿可调日志区的高度</span>
       <span class="grow" />
       <span class="btn-group">
         <button type="button" class="btn mini" @click="emit('copy')">复制</button>

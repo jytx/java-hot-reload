@@ -21,9 +21,9 @@ import { javaVersionOfClassMajor } from '../../core/java-version';
 import { DIFF_CONTEXT_LINES } from '../../core/diff-view';
 import { createClickGuard, DOUBLE_CLICK_MS } from '../common/click-guard';
 import {
-  DEFAULT_STEPS_PERCENT,
-  stepsMaxHeightOf,
-  stepsPercentOf,
+  DEFAULT_LOG_MIN_PERCENT,
+  logMinHeightOf,
+  logMinPercentOf,
   usePanelHeight,
 } from './layout/hot-layout';
 import DiffConfirm from './dialogs/DiffConfirm.vue';
@@ -43,20 +43,20 @@ const PRIMARY_KEY = 'hot-primary';
 
 /** 面板元素：用来量高度 */
 const panelRef = ref<HTMLElement | null>(null);
-/** 面板高度（像素）：窗口大小变了，步骤区的上限要跟着变 */
+/** 面板高度（像素）：窗口大小变了，日志区的最小高度要跟着变 */
 const panelHeight = usePanelHeight(panelRef);
-/** 步骤区高度上限占面板高度的百分比：拖分隔条改它，窗口缩放后比例不变 */
-const stepsPercent = ref(DEFAULT_STEPS_PERCENT);
+/** 日志区最小高度占面板高度的百分比：拖分隔条改它，窗口缩放后比例不变 */
+const logMinPercent = ref(DEFAULT_LOG_MIN_PERCENT);
 
-/** 步骤区的高度上限（像素） */
-const stepsMaxHeight = computed<number>(() => stepsMaxHeightOf(panelHeight.value, stepsPercent.value));
+/** 日志区的最小高度（像素）：它是执行区那一行的下限 */
+const logMinHeight = computed<number>(() => logMinHeightOf(panelHeight.value, logMinPercent.value));
 
 /**
- * 拖动分隔条后的新上限：换算成百分比存起来，窗口缩放时上限跟着比例走
- * @param height - 新的步骤区高度上限（像素）
+ * 拖动分隔条后的新高度：换算成百分比存起来，窗口缩放时高度跟着比例走
+ * @param height - 新的日志区最小高度（像素）
  */
-const onStepsMaxChange = (height: number): void => {
-  stepsPercent.value = stepsPercentOf(height, panelHeight.value);
+const onLogMinChange = (height: number): void => {
+  logMinPercent.value = logMinPercentOf(height, panelHeight.value);
 };
 
 /** 产物主版本号对应的 Java 版本 */
@@ -144,7 +144,7 @@ onMounted(() => {
   <div
     ref="panelRef"
     class="panel hot-panel"
-    :style="{ '--steps-max': stepsMaxHeight > 0 ? `${stepsMaxHeight}px` : 'max-content' }"
+    :style="{ '--log-min': logMinHeight > 0 ? `${logMinHeight}px` : '280px' }"
   >
     <!-- 上方步骤区按内容高度占位（内容少就紧凑，不在下面留白），执行日志吃掉剩下的空间 -->
     <div class="hot-scroll">
@@ -225,14 +225,14 @@ onMounted(() => {
       :selection-text="hot.selectionText.value"
       :dim="!hot.hasFile.value"
       :can-edit="hot.hasFile.value && !hot.locked.value"
-      :steps-max-height="stepsMaxHeight"
+      :log-min-height="logMinHeight"
       @run="onPrimary"
       @preview="onPreview"
       @retry="hot.retryUnfinished()"
       @select-first="hot.selectFirstOnly()"
       @copy-logs="onCopyLogs"
       @clear-logs="hot.clearLogs()"
-      @steps-max-change="onStepsMaxChange"
+      @log-min-change="onLogMinChange"
     />
 
     <!-- 生产环境确认框 -->
@@ -267,18 +267,18 @@ onMounted(() => {
 
 <style scoped>
 /* 用 grid 分两行：上面步骤区按内容高度占位，下面执行区吃掉剩余空间。
-   不用 flex 是因为 flex 收缩时两个区会互相挤，谁都不完整；grid 是「第一行按内容、第二行保底」。
-   第二行下限 280 = 执行区固定部分约 178 + 日志保底 100 */
+   不用 flex 是因为 flex 收缩时两个区会互相挤，谁都不完整。
+   第一行的上限写 max-content：步骤区的行高就等于内容高，绝不在下面空出一片；
+   第二行的下限是日志区的最小高度（--log-min，由中间那条分隔条拖动调整） */
 .hot-panel {
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
   display: grid;
-  grid-template-rows: minmax(160px, var(--steps-max, max-content)) minmax(280px, 1fr);
+  grid-template-rows: minmax(160px, max-content) minmax(var(--log-min, 280px), 1fr);
   gap: 10px;
 }
-/* 步骤区：按内容高度占位 —— 内容少就紧凑，不在下面留白；内容多了在内部滚动。
-   上限由中间那条分隔条拖动调整（--steps-max 由 HotPanel 按面板高度的比例算出来） */
+/* 步骤区：高度就是内容高 —— 内容少就紧凑，内容多了在框内滚动 */
 .hot-scroll {
   min-height: 0;
   overflow-y: auto;

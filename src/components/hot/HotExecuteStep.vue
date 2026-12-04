@@ -57,8 +57,8 @@ export interface HotExecuteStepProps {
   readonly dim: boolean;
   /** 可以改节点勾选（不在忙的时候） */
   readonly canEdit: boolean;
-  /** 步骤区的高度上限（像素）：由 HotPanel 按面板高度的比例算出来，拖分隔条时变 */
-  readonly stepsMaxHeight: number;
+  /** 日志区的最小高度（像素）：由 HotPanel 按面板高度的比例算出来，拖分隔条时变 */
+  readonly logMinHeight: number;
 }
 
 const props = defineProps<HotExecuteStepProps>();
@@ -71,15 +71,15 @@ const emit = defineEmits<{
   'select-first': [];
   'copy-logs': [];
   'clear-logs': [];
-  /** 拖动分隔条后新的步骤区高度上限（像素） */
-  'steps-max-change': [height: number];
+  /** 拖动分隔条后新的日志区最小高度（像素） */
+  'log-min-change': [height: number];
 }>();
 
 /** 正在拖动分隔条 */
 const resizing = ref(false);
-/** 拖动开始时的指针位置与当时的步骤区上限 */
+/** 拖动开始时的指针位置与当时的日志区最小高度 */
 const dragStartY = ref(0);
-const dragStartMax = ref(0);
+const dragStartMin = ref(0);
 
 /**
  * 按下分隔条：开始拖动
@@ -88,20 +88,20 @@ const dragStartMax = ref(0);
 const onResizeStart = (event: MouseEvent): void => {
   resizing.value = true;
   dragStartY.value = event.clientY;
-  dragStartMax.value = props.stepsMaxHeight;
+  dragStartMin.value = props.logMinHeight;
   // 按下就拦住默认行为：拖动时不要选中页面上的文字
   event.preventDefault();
 };
 
 /**
- * 拖动中：分隔条在步骤区下沿，往上拖步骤区变矮（日志区相应变高）
+ * 拖动中：分隔条在步骤区下沿，往下拖日志区变大（步骤区相应变矮）
  *
  * 监听挂在 window 上：按住鼠标拖到分隔条外面也继续跟手。
  * @param event - 鼠标事件
  */
 const onResizeMove = (event: MouseEvent): void => {
   if (!resizing.value) return;
-  emit('steps-max-change', dragStartMax.value + (event.clientY - dragStartY.value));
+  emit('log-min-change', dragStartMin.value + (event.clientY - dragStartY.value));
 };
 
 /** 松开鼠标（或窗口失焦）：结束拖动 */
@@ -219,12 +219,12 @@ const artifactsByClass = computed<ArtifactGroup[]>(() => {
       </li>
     </ul>
 
-    <!-- 分隔条：拖动调整上方步骤区的高度上限（内容多的时候，在步骤区与日志区之间调配） -->
+    <!-- 分隔条：拖动调整日志区的最小高度（往下拖日志区变大，步骤区相应变矮） -->
     <div
       class="log-resizer"
       :class="{ active: resizing }"
       data-role="log-resizer"
-      title="拖动调整上方步骤区的高度上限"
+      title="拖动调整日志区的高度"
       @mousedown="onResizeStart"
     ></div>
 

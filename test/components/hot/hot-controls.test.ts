@@ -171,7 +171,7 @@ describe('执行区的产物', () => {
     selectionText: '2 台服务器，5 个节点',
     dim: false,
     canEdit: true,
-    stepsMaxHeight: 300,
+    logMinHeight: 280,
   };
 
   it('产物按类显示：一次热更多个文件时每个类一行（类全名 → 它的 class 文件）', () => {
@@ -206,24 +206,24 @@ describe('执行区的产物', () => {
     expect(wrapper.find('.artifact-version').exists()).toBe(false);
   });
 
-  it('拖动分隔条：往上拖步骤区上限变小，往下拖变大；松手后不再跟手', async () => {
-    const wrapper = mount(HotExecuteStep, { props: { ...executeProps, stepsMaxHeight: 300 } });
+  it('拖动分隔条：往下拖日志区变大，往上拖变小；松手后不再跟手', async () => {
+    const wrapper = mount(HotExecuteStep, { props: { ...executeProps, logMinHeight: 280 } });
     const resizer = wrapper.find('[data-role="log-resizer"]');
     expect(resizer.exists()).toBe(true);
 
-    // 按下分隔条后往上拖 50 像素：步骤区上限从 300 变 250
+    // 按下分隔条后往下拖 50 像素：日志区最小高度从 280 变 330
     await resizer.trigger('mousedown', { clientY: 500 });
-    window.dispatchEvent(new MouseEvent('mousemove', { clientY: 450 }));
-    expect(wrapper.emitted('steps-max-change')?.at(-1)).toEqual([250]);
+    window.dispatchEvent(new MouseEvent('mousemove', { clientY: 550 }));
+    expect(wrapper.emitted('log-min-change')?.at(-1)).toEqual([330]);
 
-    // 继续往下拖：上限跟着变大
-    window.dispatchEvent(new MouseEvent('mousemove', { clientY: 560 }));
-    expect(wrapper.emitted('steps-max-change')?.at(-1)).toEqual([360]);
+    // 继续往上拖：高度跟着变小
+    window.dispatchEvent(new MouseEvent('mousemove', { clientY: 450 }));
+    expect(wrapper.emitted('log-min-change')?.at(-1)).toEqual([230]);
 
     // 松手后不再跟手
     window.dispatchEvent(new MouseEvent('mouseup', {}));
     window.dispatchEvent(new MouseEvent('mousemove', { clientY: 300 }));
-    expect(wrapper.emitted('steps-max-change')).toHaveLength(2);
+    expect(wrapper.emitted('log-min-change')).toHaveLength(2);
     wrapper.unmount();
   });
 });
