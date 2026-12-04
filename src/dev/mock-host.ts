@@ -141,6 +141,8 @@ const createMockServices = (options: MockOptions, installed: Map<string, string[
     prepare: pipeline.prepare,
     execute: pipeline.execute,
     cancelRun: pipeline.cancelRun,
+    // 只取差异不执行的那一轮会清掉批次登记；假宿主没有真实的批次表，做个空操作即可
+    discardRun: (): void => {},
     listArthasVersions: arthas.listArthasVersions,
     downloadArthas: arthas.downloadArthas,
     listLocalPackages: arthas.listLocalPackages,

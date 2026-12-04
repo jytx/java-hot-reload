@@ -42,7 +42,10 @@ import { createSelectionActions, type SelectionActions } from './hot/node-select
 export interface HotRunStore extends
   Pick<ProbeActions, 'pick' | 'drop' | 'submit' | 'removeFile' | 'reprobe'>,
   Pick<SelectionActions, 'selectAll' | 'selectNone' | 'selectFirstOnly' | 'toggleNode' | 'toggleServer'>,
-  Pick<ExecuteActions, 'start' | 'confirmExecute' | 'cancelConfirm' | 'cancel' | 'retryUnfinished' | 'clearLogs'> {
+  Pick<
+    ExecuteActions,
+    'start' | 'previewDiff' | 'closeDiffPreview' | 'confirmExecute' | 'cancelConfirm' | 'cancel' | 'retryUnfinished' | 'clearLogs'
+  > {
   /** 已选的文件（按加入的顺序；全部属于同一个模块） */
   readonly files: Ref<HotFile[]>;
   /** 已选文件的类全名，与 files 一一对应 */
@@ -73,6 +76,8 @@ export interface HotRunStore extends
   readonly diffs: Ref<DiffSource[]>;
   /** 生产环境确认框是否显示 */
   readonly confirmVisible: Ref<boolean>;
+  /** 「代码差异」预览框是否显示（只取差异、不执行热更新的那一轮） */
+  readonly diffPreviewVisible: Ref<boolean>;
   /** 本次执行的只读快照（确认框展示与实际执行共用） */
   readonly confirmation: ComputedRef<RunConfirmation | null>;
   /** 上一次执行的结果 */
@@ -93,6 +98,8 @@ export interface HotRunStore extends
   readonly selectionText: ComputedRef<string>;
   /** 是否可以开始执行 */
   readonly canStart: ComputedRef<boolean>;
+  /** 是否可以只看代码差异（条件与 canStart 相同：得有文件、模块与勾选节点，且当前空闲） */
+  readonly canPreview: ComputedRef<boolean>;
   /** 是否有「未完成节点」可以重试 */
   readonly canRetry: ComputedRef<boolean>;
   /** 挂载时调用：确保事件已订阅（幂等）、自动填入文件 */
@@ -121,6 +128,7 @@ const state: HotState = {
   majorVersion: ref<number | null>(null),
   diffs: ref<DiffSource[]>([]),
   confirmVisible: ref(false),
+  diffPreviewVisible: ref(false),
   confirmation: ref<RunConfirmation | null>(null),
   result: ref<RunResult | null>(null),
   ledgerSaved: ref(false),
@@ -172,6 +180,8 @@ const canStart: ComputedRef<boolean> = computed(
     !locked.value &&
     (state.phase.value === 'ready' || state.phase.value === 'finished'),
 );
+/** 是否可以只看代码差异：与「一键热更新」的可用条件一致 */
+const canPreview: ComputedRef<boolean> = canStart;
 
 /** 清空页面状态：测试之间不会残留上一个用例的文件与批次 */
 const reset = (): void => {
@@ -237,6 +247,7 @@ export const useHotRun = (): HotRunStore => ({
   majorVersion: state.majorVersion,
   diffs: state.diffs,
   confirmVisible: state.confirmVisible,
+  diffPreviewVisible: state.diffPreviewVisible,
   confirmation: computed(() => state.confirmation.value),
   result: state.result,
   ledgerSaved: state.ledgerSaved,
@@ -247,6 +258,7 @@ export const useHotRun = (): HotRunStore => ({
   selectedNodes,
   selectionText,
   canStart,
+  canPreview,
   canRetry: executeActions.canRetry,
   init,
   dispose,
@@ -261,6 +273,8 @@ export const useHotRun = (): HotRunStore => ({
   toggleNode: selectionActions.toggleNode,
   toggleServer: selectionActions.toggleServer,
   start: executeActions.start,
+  previewDiff: executeActions.previewDiff,
+  closeDiffPreview: executeActions.closeDiffPreview,
   confirmExecute: executeActions.confirmExecute,
   cancelConfirm: executeActions.cancelConfirm,
   cancel: executeActions.cancel,

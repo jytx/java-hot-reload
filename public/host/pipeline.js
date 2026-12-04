@@ -258,6 +258,16 @@ const execute = async (buildId, targets) => {
 };
 
 /**
+ * 放弃一个批次：只 prepare 过、不打算执行热更新的批次用它清掉登记。
+ * execute 结束后本来就会清登记；「代码差异」这种只取差异不执行的场景要显式清，
+ * 否则批次登记会一直留在宿主内存里。
+ * @param {string} buildId - 批次号
+ */
+const discardRun = (buildId) => {
+  runs.delete(buildId);
+};
+
+/**
  * 中止本次执行：编译中则结束编译进程；节点循环中则当前节点做完即停
  * @param {string} buildId - 批次号
  */
@@ -268,4 +278,4 @@ const cancelRun = (buildId) => {
   record.controller.abort();
 };
 
-module.exports = { prepare, execute, cancelRun, setClasspathCacheDirProvider };
+module.exports = { prepare, execute, cancelRun, discardRun, setClasspathCacheDirProvider };

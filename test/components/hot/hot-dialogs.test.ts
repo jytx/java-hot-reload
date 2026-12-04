@@ -4,7 +4,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { nextTick } from 'vue';
-import DiffConfirm from '../../../src/components/hot/DiffConfirm.vue';
+import DiffConfirm from '../../../src/components/hot/dialogs/DiffConfirm.vue';
+import DiffPreviewDialog from '../../../src/components/hot/dialogs/DiffPreviewDialog.vue';
 import DiffView from '../../../src/components/hot/DiffView.vue';
 import HotPanel from '../../../src/components/hot/HotPanel.vue';
 import { useHotRun } from '../../../src/composables/useHotRun';
@@ -124,6 +125,66 @@ describe('DiffView', () => {
     const sections = wrapper.findAll('.diff-class');
     expect(sections[0].find('.diff-error').exists()).toBe(false);
     expect(sections[1].find('.diff-error').text()).toContain('dump 失败');
+  });
+});
+
+describe('DiffPreviewDialog（「代码差异」只读预览框）', () => {
+  const previewProps = {
+    classNames: ['com.x.A'],
+    classCount: 1,
+    serverCount: 1,
+    nodeCount: 1,
+    diffs: [diffOf('com.x.A', '旧行\n', '新行\n')],
+    contextLines: 3,
+  };
+
+  it('标题写明「代码差异」，并说明不会替换任何 class', () => {
+    const wrapper = mount(DiffPreviewDialog, { props: previewProps });
+    expect(wrapper.find('.dlg-title').text()).toBe('代码差异');
+    expect(wrapper.text()).toContain('本次不会替换任何 class');
+    expect(wrapper.text()).toContain('也不记入台账');
+    wrapper.unmount();
+  });
+
+  it('只有「关闭」一个按钮：没有「确认执行」', () => {
+    const wrapper = mount(DiffPreviewDialog, { props: previewProps });
+    expect(wrapper.find('[data-action="close-diff"]').exists()).toBe(true);
+    expect(wrapper.find('[data-action="confirm"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('点「关闭」与按 Esc 都派发关闭', async () => {
+    const wrapper = mount(DiffPreviewDialog, { props: previewProps, attachTo: document.body });
+    await wrapper.find('[data-action="close-diff"]').trigger('click');
+    expect(wrapper.emitted('close')).toHaveLength(1);
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await nextTick();
+    expect(wrapper.emitted('close')).toHaveLength(2);
+    wrapper.unmount();
+  });
+
+  it('正文展示差异：变更行与增删统计都在', () => {
+    const wrapper = mount(DiffPreviewDialog, { props: previewProps });
+    expect(wrapper.find('.diff-line.add').exists()).toBe(true);
+    expect(wrapper.find('.diff-line.del').exists()).toBe(true);
+    expect(wrapper.find('.ok-text').text()).toContain('+1');
+    expect(wrapper.find('.danger-text').text()).toContain('−1');
+    wrapper.unmount();
+  });
+
+  it('一次编译多个类时列出全部类名', () => {
+    const wrapper = mount(DiffPreviewDialog, {
+      props: {
+        ...previewProps,
+        classNames: ['com.x.A', 'com.x.dao.B'],
+        classCount: 3,
+        diffs: [diffOf('com.x.A', '旧行\n', '新行\n'), diffOf('com.x.dao.B', '旧行\n', '新行\n')],
+      },
+    });
+    const classes = wrapper.findAll('[data-role="class-list"] li').map((item) => item.text());
+    expect(classes).toEqual(['com.x.A', 'com.x.dao.B']);
+    wrapper.unmount();
   });
 });
 

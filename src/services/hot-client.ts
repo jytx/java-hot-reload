@@ -82,6 +82,15 @@ export const cancelRun = (buildId: string): void => {
   window.services?.cancelRun(buildId);
 };
 
+/**
+ * 放弃一个批次：只取差异、不执行热更新的那一轮用它清掉宿主那边的批次登记。
+ * 同步且无返回值：宿主不可用时无事发生
+ * @param buildId - 批次号
+ */
+export const discardRun = (buildId: string): void => {
+  window.services?.discardRun(buildId);
+};
+
 /** 查询官方版本列表 */
 export const listArthasVersions = (proxy: string | null): ReturnType<HostServices['listArthasVersions']> =>
   callService((services) => services.listArthasVersions(proxy));

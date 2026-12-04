@@ -50,6 +50,8 @@ export interface HostServices {
   execute(buildId: string, targets: TargetProcess[]): Promise<ExecuteResult>;
   /** 中止：编译中则结束 mvn；节点循环中则当前节点做完即停 */
   cancelRun(buildId: string): void;
+  /** 放弃一个批次：只取差异、不执行热更新时清掉批次登记 */
+  discardRun(buildId: string): void;
   listArthasVersions(proxy: string | null): Promise<{ ok: boolean; versions: string[]; error: string | null }>;
   downloadArthas(version: string, mirror: ArthasMirror, proxy: string | null): Promise<{ ok: boolean; path: string; error: string | null }>;
   listLocalPackages(): Promise<LocalPackage[]>;

@@ -120,3 +120,23 @@ export const previewNodesOf = (
   }
   return result;
 };
+
+/**
+ * 「代码差异」要取差异的节点：每台服务器的第一个选中节点，不限生产还是测试。
+ *
+ * 与 previewNodesOf 的区别：那一个只取生产服务器（生产热更的确认框只看生产节点，约定 §5.6）；
+ * 这一个取全部勾选的服务器 —— 「代码差异」是显式的预览动作，在测试服务器上看一眼
+ * 「本地编译结果 vs 服务器上正在跑的版本」同样有用。
+ * @param selected - 勾选的节点
+ * @returns 取差异用的节点
+ */
+export const diffPreviewNodesOf = (selected: readonly HotNode[]): TargetProcess[] => {
+  const taken = new Set<string>();
+  const result: TargetProcess[] = [];
+  for (const node of selected) {
+    if (taken.has(node.target.serverId)) continue;
+    taken.add(node.target.serverId);
+    result.push(node.target);
+  }
+  return result;
+};

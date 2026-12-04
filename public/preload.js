@@ -64,6 +64,8 @@ window.services = {
   execute: pipeline.execute,
   /** 中止：编译中则结束 mvn；节点循环中则当前节点做完即停 */
   cancelRun: pipeline.cancelRun,
+  /** 放弃一个批次：只取差异、不执行热更新时清掉批次登记 */
+  discardRun: pipeline.discardRun,
   /** 查询官方版本列表 */
   listArthasVersions: arthasDownload.listArthasVersions,
   /** 下载指定版本的完整包到插件数据目录 */

@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  diffPreviewNodesOf,
   preflightReasonOf,
   previewNodesOf,
   targetJavaMajorOf,
@@ -129,5 +130,21 @@ describe('uniqueServersOf / previewNodesOf', () => {
   it('没有生产服务器时不取差异', () => {
     const nodes = [makeNode({ target: makeTargetProcess({ serverId: 's1' }) })];
     expect(previewNodesOf(nodes, servers)).toEqual([]);
+  });
+});
+
+describe('diffPreviewNodesOf（「代码差异」取差异的节点）', () => {
+  it('每台服务器都取第一个选中节点，测试环境也算（预览动作不限于生产）', () => {
+    const nodes = [
+      makeNode({ target: makeTargetProcess({ serverId: 's1', pid: 1 }) }),
+      makeNode({ target: makeTargetProcess({ serverId: 's1', pid: 2 }) }),
+      makeNode({ target: makeTargetProcess({ serverId: 's2', pid: 3 }) }),
+      makeNode({ target: makeTargetProcess({ serverId: 's3', pid: 4 }) }),
+    ];
+    expect(diffPreviewNodesOf(nodes).map((node) => node.pid)).toEqual([1, 3, 4]);
+  });
+
+  it('一个节点都没勾时没有可取的节点', () => {
+    expect(diffPreviewNodesOf([])).toEqual([]);
   });
 });

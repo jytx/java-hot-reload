@@ -106,6 +106,8 @@ export interface HotHostMock {
   readonly execute: Mock;
   /** 中止 */
   readonly cancelRun: Mock;
+  /** 放弃批次（只取差异不执行的那一轮会调它） */
+  readonly discardRun: Mock;
   /** 系统通知 */
   readonly notify: Mock;
   /** 宿主平台对象（个别用例要替换其中的能力） */
@@ -132,6 +134,7 @@ export const installHotHost = (): HotHostMock => {
       makeExecuteResult(targets, null),
     );
   const cancelRun: Mock = vi.fn();
+  const discardRun: Mock = vi.fn();
   const notify: Mock = vi.fn();
 
   const storage = new Map<string, unknown>();
@@ -155,6 +158,7 @@ export const installHotHost = (): HotHostMock => {
     prepare,
     execute,
     cancelRun,
+    discardRun,
   } as unknown as NonNullable<typeof window.services>;
 
   const config = useConfig();
@@ -163,5 +167,5 @@ export const installHotHost = (): HotHostMock => {
   config.saveLedger([]);
   useProbe().invalidateAll();
 
-  return { readClipboard, fileExists, probe, prepare, execute, cancelRun, notify, utools };
+  return { readClipboard, fileExists, probe, prepare, execute, cancelRun, discardRun, notify, utools };
 };

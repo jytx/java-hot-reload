@@ -28,8 +28,9 @@ export default [
   { kind: 'assert', selector: '.dlg-text', text: 'com.example.demo.order.service.SaleOrderService' },
   // 差异正文：两台生产服务器当前版本一致，合并成一份展示
   { kind: 'assert', selector: '.diff-group-name', text: '当前版本一致' },
-  { kind: 'assert', selector: '.diff-line.add', text: 'sleep(2L)' },
-  { kind: 'assert', selector: '.diff', text: 'sleep(1L)' },
+  { kind: 'assert', selector: '.diff-line.add', text: 'private int extra;' },
+  { kind: 'assert', selector: '.diff', text: 'total = -2;' },
+  { kind: 'assert', selector: '.diff', text: 'total = -1;' },
   { kind: 'shot', file: '02-生产确认框.png' },
 
   // 取消确认 → 主按钮恢复可用 → 再次打开确认框

@@ -98,6 +98,36 @@ describe('主按钮', () => {
   });
 });
 
+describe('执行区的两个入口', () => {
+  it('「代码差异」按钮在「一键热更新」前面', async () => {
+    const wrapper = await mountPanel();
+    const actions = wrapper.findAll('.step-execute .step-head button').map((button) => button.attributes('data-action'));
+    expect(actions).toEqual(['select-first', 'preview-diff', 'run']);
+  });
+
+  it('没选文件时两个按钮都不可用', async () => {
+    const wrapper = await mountPanel();
+    expect(wrapper.find('[data-action="preview-diff"]').attributes('disabled')).toBeDefined();
+    expect(wrapper.find('[data-action="run"]').attributes('disabled')).toBeDefined();
+  });
+
+  it('点「代码差异」走取差异，弹出只读预览框', async () => {
+    const hot = useHotRun();
+    await hot.submit(SAMPLE);
+    const wrapper = await mountPanel();
+
+    await wrapper.find('[data-action="preview-diff"]').trigger('click');
+    await vi.waitFor(() => expect(host.prepare).toHaveBeenCalledTimes(1));
+    await flushPromises();
+
+    expect(host.execute).not.toHaveBeenCalled();
+    expect(wrapper.findComponent({ name: 'DiffPreviewDialog' }).exists()).toBe(true);
+    // 预览框里只有「关闭」，没有「确认执行」
+    expect(wrapper.find('[data-action="close-diff"]').exists()).toBe(true);
+    expect(wrapper.find('[data-action="confirm"]').exists()).toBe(false);
+  });
+});
+
 describe('事件订阅常驻', () => {
   it('面板卸载后宿主推来的日志仍然写进状态', async () => {
     const hot = useHotRun();

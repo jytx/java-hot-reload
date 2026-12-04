@@ -42,6 +42,7 @@ const makeFakeServices = (): HostServices => ({
   prepare: vi.fn().mockRejectedValue(new Error('尚未实现')),
   execute: vi.fn().mockResolvedValue({ nodes: [], cancelled: false }),
   cancelRun: vi.fn(),
+  discardRun: vi.fn(),
   listArthasVersions: vi.fn().mockResolvedValue({ ok: true, versions: ['3.7.3'], error: null }),
   downloadArthas: vi.fn().mockResolvedValue({ ok: true, path: '/data/a.zip', error: null }),
   listLocalPackages: vi.fn().mockResolvedValue([]),

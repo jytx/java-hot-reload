@@ -16,7 +16,7 @@ import type { ServerConfig } from '../../types/config';
 import type { ProbeProcess } from '../../types/probe';
 import type { HotNode, ServerProbe } from './hot-rules';
 import { formatNodeState, formatStartedAt, nodeStateToneOf, serverStateOf } from './hot-format';
-import NodeDetailDialog from './NodeDetailDialog.vue';
+import NodeDetailDialog from './dialogs/NodeDetailDialog.vue';
 
 /** 组件的属性 */
 export interface NodePickerProps {

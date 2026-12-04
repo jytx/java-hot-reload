@@ -10,9 +10,9 @@
  * 回到「项目」页调整进程特征，而不是在这里选。
  */
 import { onMounted, onUnmounted } from 'vue';
-import type { HotNode } from './hot-rules';
-import type { ProbeProcess } from '../../types/probe';
-import { formatNodeState } from './hot-format';
+import type { HotNode } from '../hot-rules';
+import type { ProbeProcess } from '../../../types/probe';
+import { formatNodeState } from '../hot-format';
 
 /** 弹窗属性 */
 export interface NodeDetailProps {

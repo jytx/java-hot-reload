@@ -11,9 +11,9 @@
  */
 
 import { computed, onMounted, onUnmounted } from 'vue';
-import type { DiffSource } from '../../types/run';
-import { groupDiffsByClass, totalDiffStatsOf } from '../../core/diff-view';
-import DiffView from './DiffView.vue';
+import type { DiffSource } from '../../../types/run';
+import { groupDiffsByClass, totalDiffStatsOf } from '../../../core/diff-view';
+import DiffView from '../DiffView.vue';
 
 /** 组件的属性 */
 export interface DiffConfirmProps {

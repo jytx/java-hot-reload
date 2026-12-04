@@ -8,28 +8,41 @@
  */
 import { computed, type ComputedRef } from 'vue';
 import type { PrepareRequest, TargetProcess } from '../types/run';
-import { cancelRun, notify, prepare } from '../services/hot-client';
+import { cancelRun, prepare } from '../services/hot-client';
 import { useConfig } from './useConfig';
 import { useToast } from './useToast';
-import { failedRun, isLockedPhase, type HotState } from '../components/hot/hot-rules';
-import { preflightReasonOf, previewNodesOf, targetJavaMajorOf, uniqueServersOf } from './hot/run-preflight';
-import { createLedgerWriter } from './hot/run-ledger';
-import { createRunExecutor, settleCancelled } from './hot/run-execute';
-import { cancelNoticeOf, isCancelledMessage, prepareFailureStages } from './hot/run-outcome';
+import { isLockedPhase, resetRoundStateOf, type HotState, type RunMode } from '../components/hot/hot-rules';
 import {
-  applyNodeResults,
-  interruptedNodeResults,
-  nodeKeyOf,
-  pushLogOf,
-  subscribeRunEvents,
-} from './useHotRun.events';
+  diffPreviewNodesOf,
+  preflightReasonOf,
+  previewNodesOf,
+  targetJavaMajorOf,
+  uniqueServersOf,
+} from './hot/run-preflight';
+import { createLedgerWriter } from './hot/run-ledger';
+import {
+  createRunExecutor,
+  settleCancelled,
+  settlePrepared,
+  settlePrepareFailure,
+} from './hot/run-execute';
+import { cancelNoticeOf, isCancelledMessage } from './hot/run-outcome';
+import { nodeKeyOf, pushLogOf, subscribeRunEvents } from './useHotRun.events';
 import type { TargetSource, TargetSync } from './useHotRun.probe';
+
+/**
+ * 一轮运行的目的
+ * - execute：完整热更 —— prepare 之后按环境决定弹确认框还是直接替换，最后记台账；
+ * - preview：只取差异 —— prepare 之后弹出只读的差异框就收场，不替换任何 class，也不记台账。
+ */
 
 /** 执行流程的动作 */
 export interface ExecuteActions {
   readonly canRetry: ComputedRef<boolean>;
   subscribe(): () => void;
   start(): Promise<void>;
+  previewDiff(): Promise<void>;
+  closeDiffPreview(): void;
   confirmExecute(): Promise<void>;
   cancelConfirm(): void;
   cancel(): void;
@@ -74,6 +87,19 @@ export const createExecuteActions = (state: HotState, targetSource: TargetSource
 
   /** 一键热更新 */
   const start = async (): Promise<void> => {
+    await launch('execute');
+  };
+
+  /** 「代码差异」：只走到取差异，取完弹出差异框就收场，不替换任何 class */
+  const previewDiff = async (): Promise<void> => {
+    await launch('preview');
+  };
+
+  /**
+   * 启动一轮运行
+   * @param mode - 这一轮的目的：完整热更还是只取差异
+   */
+  const launch = async (mode: RunMode): Promise<void> => {
     if (starting || isLockedPhase(state.phase.value)) return;
     const before = state.phase.value;
     // 点下去那一刻的勾选就是这一轮的目标：之后的改动（界面已锁，只能绕开它直接改）不算数
@@ -85,7 +111,7 @@ export const createExecuteActions = (state: HotState, targetSource: TargetSource
     // 借用「探测中」这个锁定状态（正在确认目标），没走到 prepare 时在 finally 里恢复
     state.phase.value = 'probing';
     try {
-      await run(clickedKeys);
+      await run(clickedKeys, mode);
     } finally {
       starting = false;
       // 被拦截、或绑定变了之后已重新探测：恢复点击前的阶段。
@@ -95,10 +121,11 @@ export const createExecuteActions = (state: HotState, targetSource: TargetSource
   };
 
   /**
-   * 一键热更新的主体：识别目标 → 拦截 → prepare → 确认或执行
+   * 一轮运行的主体：识别目标 → 拦截 → prepare → 确认或执行
    * @param clickedKeys - 点下按钮那一刻勾选的节点（节点键）；绑定没变时这一轮只执行它们
+   * @param mode - 这一轮的目的：完整热更还是只取差异
    */
-  const run = async (clickedKeys: ReadonlySet<string>): Promise<void> => {
+  const run = async (clickedKeys: ReadonlySet<string>, mode: RunMode): Promise<void> => {
     // 页面记住的是识别那一刻的项目与绑定对象：项目页改过之后要按当前配置重新识别，
     // 不能拿旧的 mvn 路径去编译、按旧的服务器列表去连
     let sync: TargetSync;
@@ -129,21 +156,17 @@ export const createExecuteActions = (state: HotState, targetSource: TargetSource
     // 新一轮操作开始前清掉上一轮的提示，避免「已取消确认」与执行结果同时出现
     useToast().hide();
     const servers = uniqueServersOf(selected, config.servers.value).map((server) => ({ ...server }));
-    const previewNodes = previewNodesOf(selected, config.servers.value);
+    // 完整热更只对生产服务器取差异（约定 §5.6）；「代码差异」对全部勾选的服务器取，测试环境也看得到
+    const previewNodes =
+      mode === 'preview'
+        ? diffPreviewNodesOf(selected)
+        : previewNodesOf(selected, config.servers.value);
     const targets = selected.map((node) => node.target);
     const startedAt = Date.now();
     const buildId = nextBuildId();
     currentBuildId = buildId;
     cancelRequested = false;
-    state.logs.value = [];
-    state.classFiles.value = [];
-    state.majorVersion.value = null;
-    state.diffs.value = [];
-    state.confirmVisible.value = false;
-    state.confirmation.value = null;
-    state.result.value = null;
-    state.ledgerSaved.value = false;
-    state.lastRunNodes.value = [];
+    resetRoundStateOf(state);
     state.stages.value = { compile: 'active', upload: 'idle', hash: 'idle', replace: 'idle' };
     state.phase.value = 'preparing';
     const files = state.files.value.map((file) => file.path);
@@ -165,32 +188,20 @@ export const createExecuteActions = (state: HotState, targetSource: TargetSource
         onPrepareCancelled(targets);
         return;
       }
-      state.classFiles.value = prepared.classFiles;
-      state.majorVersion.value = prepared.majorVersion;
-      state.diffs.value = prepared.diffs;
-      for (const failed of prepared.failedServers) {
-        const server = serverOf(failed.serverId);
-        pushLog('error', `[${server?.name ?? failed.serverId}] 上传失败：${failed.error}`);
-      }
-      state.stages.value = {
-        compile: 'done',
-        upload: prepared.failedServers.length > 0 ? 'fail' : 'done',
-        hash: 'active',
-        replace: 'idle',
-      };
-      state.confirmation.value = {
-        targets,
-        servers,
-        classNames,
-        classCount: prepared.classFiles.length,
-        startedAt,
-      };
-      if (previewNodes.length > 0) {
-        state.phase.value = 'confirming';
-        state.confirmVisible.value = true;
-        return;
-      }
-      await executeRun(buildId, targets, startedAt);
+      await settlePrepared(
+        state,
+        prepared,
+        {
+          targets,
+          servers,
+          classNames,
+          startedAt,
+          previewNodes,
+          buildId,
+          mode,
+        },
+        { pushLog, executeRun, serverNameOf: (serverId) => serverOf(serverId)?.name ?? '' },
+      );
     } catch (err) {
       const message = (err as Error).message;
       // 用户点了中止、宿主在编译/上传/取差异之后停下：这是中止，不是失败
@@ -198,15 +209,12 @@ export const createExecuteActions = (state: HotState, targetSource: TargetSource
         onPrepareCancelled(targets);
         return;
       }
-      pushLog('error', message);
-      const nodeResults = interruptedNodeResults(targets, state, message);
-      applyNodeResults(state, nodeResults);
-      state.result.value = failedRun(message, targets.length);
-      state.lastRunNodes.value = nodeResults;
-      state.stages.value = prepareFailureStages(message);
-      state.phase.value = 'finished';
-      state.ledgerSaved.value = writeLedger(nodeResults, Date.now() - startedAt);
-      notify(`Java 热更新失败：${message}`);
+      settlePrepareFailure(state, targets, message, pushLog, writeLedger, {
+        notifyText:
+          mode === 'preview' ? `代码差异获取失败：${message}` : `Java 热更新失败：${message}`,
+        saveLedger: mode !== 'preview',
+        startedAt,
+      });
     }
   };
 
@@ -228,6 +236,11 @@ export const createExecuteActions = (state: HotState, targetSource: TargetSource
     state.stages.value = { ...state.stages.value, hash: 'idle', replace: 'idle' };
     state.phase.value = 'ready';
     useToast().show('已取消生产环境确认，尚未执行热更新');
+  };
+
+  /** 关闭「代码差异」预览框：差异已经取到，关掉不影响别的操作 */
+  const closeDiffPreview = (): void => {
+    state.diffPreviewVisible.value = false;
   };
 
   /** 中止：替换阶段当前节点做完即停；编译、上传与取差异没法中途打断，做完当前这一步就停 */
@@ -275,6 +288,8 @@ export const createExecuteActions = (state: HotState, targetSource: TargetSource
     canRetry,
     subscribe: () => subscribeRunEvents(state, () => currentBuildId),
     start,
+    previewDiff,
+    closeDiffPreview,
     confirmExecute,
     cancelConfirm,
     cancel,

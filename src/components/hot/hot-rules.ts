@@ -29,6 +29,13 @@ export type HotPhase =
   | 'finished';
 
 /**
+ * 一轮运行的目的
+ * - execute：完整热更 —— prepare 之后按环境决定弹确认框还是直接替换，最后记台账；
+ * - preview：只取差异 —— prepare 之后弹出只读的差异框就收场，不替换任何 class，也不记台账。
+ */
+export type RunMode = 'execute' | 'preview';
+
+/**
  * 这个阶段里能不能换文件、重新探测、改勾选
  * 探测、编译、确认、替换进行中都不行：中途换掉目标，新旧两个批次的日志与节点结果会互相覆盖。
  * @param phase - 当前阶段
@@ -131,6 +138,8 @@ export interface HotState {
   readonly majorVersion: Ref<number | null>;
   readonly diffs: Ref<DiffSource[]>;
   readonly confirmVisible: Ref<boolean>;
+  /** 「代码差异」预览框是否显示：只取差异、不执行热更新的那一轮 */
+  readonly diffPreviewVisible: Ref<boolean>;
   /** 本次执行的只读快照；确认框展示与实际执行都以它为准 */
   readonly confirmation: Ref<RunConfirmation | null>;
   readonly result: Ref<RunResult | null>;
@@ -148,16 +157,27 @@ export interface HotState {
 export const resetRunStateOf = (state: HotState): void => {
   state.nodes.value = [];
   state.probes.value = [];
+  resetRoundStateOf(state);
+  state.phase.value = 'idle';
+};
+
+/**
+ * 新一轮运行开始前清空上一轮的结果。
+ * 节点与探测结果不在这里清：那两项由重新识别与重新探测负责，清了会让目标凭空消失。
+ * @param state - 页面状态
+ */
+export const resetRoundStateOf = (state: HotState): void => {
+  state.logs.value = [];
   state.classFiles.value = [];
   state.majorVersion.value = null;
   state.diffs.value = [];
   state.confirmVisible.value = false;
+  state.diffPreviewVisible.value = false;
   state.confirmation.value = null;
   state.result.value = null;
-  state.lastRunNodes.value = [];
   state.ledgerSaved.value = false;
+  state.lastRunNodes.value = [];
   state.stages.value = { compile: 'idle', upload: 'idle', hash: 'idle', replace: 'idle' };
-  state.phase.value = 'idle';
 };
 
 /**
