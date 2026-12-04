@@ -105,11 +105,14 @@ describe('Arthas 页的推送前确认', () => {
     wrapper.unmount();
   });
 
-  it('需要先确认的服务器在列表里有标记', async () => {
+  it('需要先确认的服务器：行上不挂徽标（服务器页签已经标过），推送区说明白在哪确认', async () => {
     setupHost([...SERVERS, PROD_SERVER]);
     const wrapper = await mountPanel();
 
-    expect(wrapper.findAll('.push-row')[2].text()).toContain('需确认');
+    // 行上不再重复标记
+    expect(wrapper.findAll('.push-row')[2].text()).not.toContain('需确认');
+    // 但推送区说清楚：点「推送并安装」会先弹确认框
+    expect(wrapper.find('.form-hint').text()).toContain('会先弹确认框');
     wrapper.unmount();
   });
 });

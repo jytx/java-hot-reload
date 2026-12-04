@@ -67,8 +67,8 @@ const rows = computed<PushRow[]>(() =>
 /**
  * 勾选的目标里有没有推送前要确认的服务器
  *
- * 有的话推送区要说明白「点推送会先弹确认框」——否则行上的「需确认」徽标无处可去，
- * 用户不知道要确认什么、到哪去确认。
+ * 行上不再挂「需确认」徽标：服务器页签的卡片上已经标过「热更新前会再弹一次确认」，
+ * 两处都标反而让人以为要确认两次。这里只说明白在哪确认：点「推送并安装」会弹框。
  */
 const hasConfirmTarget = computed(() =>
   props.plans.some(
@@ -113,13 +113,6 @@ const hasConfirmTarget = computed(() =>
             />
             {{ row.plan.serverName }}
           </label>
-          <span
-            v-if="row.plan.needsConfirm"
-            class="badge warn"
-            title="这台服务器开启了「提交前对比」：点下面的「推送并安装」时会先弹确认框，确认后才推送"
-          >
-            推送需确认
-          </span>
           <span class="push-why">{{ row.plan.reason }}</span>
           <span v-if="row.badge" class="badge push-result" :class="row.badge.tone">{{ row.badge.text }}</span>
         </div>
@@ -137,7 +130,8 @@ const hasConfirmTarget = computed(() =>
 
     <!-- 勾了要确认的服务器就说清楚在哪确认：点「推送并安装」会先弹框 -->
     <p v-if="hasConfirmTarget" class="form-hint">
-      勾选的服务器里有开了「提交前对比」的：点下面的「推送并安装」时会先弹确认框，确认后才推送
+      勾选的服务器里有开了「提交前对比」的（服务器页签上标着「热更新前会再弹一次确认」）：
+      点下面的「推送并安装」时会先弹确认框，确认后才推送
     </p>
 
     <p class="form-hint">
