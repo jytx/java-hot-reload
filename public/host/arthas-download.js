@@ -26,6 +26,13 @@ const { emitDownload } = require('./event-bridge.js');
 
 /** 单次 HTTP 请求的超时上限（毫秒）：完整包有 19MB 左右，慢网时给足时间 */
 const DOWNLOAD_TIMEOUT_MS = 600000;
+/**
+ * 版本列表请求的超时上限（毫秒）：只是拿一串版本号，不该用下载的 10 分钟
+ *
+ * 内网常常访问不到 arthas.aliyun.com，用下载的超时会让版本下拉一直空着，
+ * 界面看着像卡死了。十秒还拿不到就放弃，让用户手动填版本号。
+ */
+const VERSIONS_TIMEOUT_MS = 10000;
 /** 响应体大小上限（字节）：128MB 足够覆盖完整包，同时防止异常响应占满内存 */
 const MAX_DOWNLOAD_BYTES = 128 * 1024 * 1024;
 /** 推送安装的超时上限（毫秒）：连接、上传、解压、校验、复制这一整段都在它之内；不能沿用通道的 120 秒（慢网上传没完就超时），对齐下载侧的 10 分钟 */
@@ -66,6 +73,7 @@ const REMOTE_TIMEOUT_MS = 600000;
  * 依赖（可注入：单测用假实现替换真实的网络与 SSH）
  * @typedef {object} ServiceDeps
  * @property {import('./arthas-download/net/http-client.js').HttpClient} http - 发请求的能力
+ * @property {import('./arthas-download/net/http-client.js').HttpClient} [versionsHttp] - 查版本列表用的发请求能力（超时短）；不给就用 http
  * @property {import('./arthas-download/install.js').RemoteOps} remote - 执行远端命令的能力
  * @property {() => Promise<string>} prepareDataDir - 确保插件数据目录存在并返回它
  * @property {(progress: DownloadEvent) => void} emit - 进度事件回调
@@ -118,7 +126,8 @@ const createServices = (deps) => {
    */
   const listArthasVersions = async (proxy) => {
     try {
-      const list = await versions.listVersions(deps.http, proxy);
+      // 版本列表走短超时的通道：拉不到要尽快放弃，别让界面干等下载那么久
+      const list = await versions.listVersions(deps.versionsHttp ?? deps.http, proxy);
       return { ok: true, versions: list, error: null };
     } catch (err) {
       return { ok: false, versions: [], error: messageOf(err) };
@@ -272,6 +281,8 @@ const createServices = (deps) => {
 /** 默认依赖：真实网络 + 真实 SSH 通道 + 插件数据目录 */
 const defaultDeps = {
   http: createHttpClient(DOWNLOAD_TIMEOUT_MS, MAX_DOWNLOAD_BYTES),
+  // 版本列表单独一条通道：超时短，拉不到就快速放弃（内网访问不到官方地址是常事）
+  versionsHttp: createHttpClient(VERSIONS_TIMEOUT_MS, MAX_DOWNLOAD_BYTES),
   remote: install.createDefaultRemoteOps(),
   prepareDataDir: ensureDataDir,
   emit: emitDownload,
@@ -289,6 +300,7 @@ module.exports = {
   createServices,
   defaultDeps,
   DOWNLOAD_TIMEOUT_MS,
+  VERSIONS_TIMEOUT_MS,
   REMOTE_TIMEOUT_MS,
   // 子模块：下载组实现时直接用，不必再 require 一遍
   versions,

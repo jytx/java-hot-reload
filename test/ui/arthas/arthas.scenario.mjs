@@ -28,7 +28,8 @@ export default [
   { kind: 'assert', selector: '.pkg', text: 'arthas-packaging-3.7.3-bin.zip' },
   { kind: 'assert', selector: '.pkg', text: '18.9 MB' },
 
-  // 推送区：每台服务器显示已装版本与将采取的动作
+  // 推送区：每台服务器显示已装版本与将采取的动作（进场会自动探测一次）
+  { kind: 'waitFor', selector: '.push-row', state: 'visible', timeoutMs: 15000 },
   { kind: 'assert', selector: '.push-row', text: '已装 3.7.3，将跳过' },
   // 后两台没装 Arthas：整块列表里能看到安装动作
   { kind: 'assert', selector: '.arthas-push-list', text: '未安装（boot 为 3.x），将安装 3.7.3' },

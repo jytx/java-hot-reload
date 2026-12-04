@@ -235,6 +235,7 @@ onMounted(() => {
   // 进度事件订阅幂等且不随组件卸载退订（状态在模块级，见 arthas-page-state.ts）
   ensureProgressSubscribed();
   void refreshPackages();
+  // 探测各机器已装的版本：它只影响推送区那几行的显示，不阻塞首屏渲染
   void probeServers(false);
 });
 </script>

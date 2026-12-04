@@ -239,7 +239,7 @@ onMounted(() => {
       <span class="muted">失败时自动换镜像：阿里云 → Maven Central → GitHub Releases</span>
     </div>
 
-    <p v-if="versionsError" class="form-errors">版本列表：{{ versionsError }}</p>
+    <p v-if="versionsError" class="form-errors">版本列表：{{ versionsError }}；可以在下拉里选「手动输入版本号…」自己填</p>
     <p v-if="download.error.value" class="form-errors">{{ download.error.value }}</p>
 
     <div v-if="download.progress.value" class="progress-line arthas-progress">

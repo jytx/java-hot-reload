@@ -76,6 +76,19 @@ describe('listArthasVersions', () => {
       error: '请求超时',
     });
   });
+
+  it('版本列表走短超时的通道：内网拉不到时快速放弃，不占着下载的长超时', async () => {
+    // 下载通道（http）是好的，版本列表通道（versionsHttp）是坏的 —— 用坏的这条才对
+    const { deps } = makeDeps({ texts: { [VERSIONS_URL]: '3.7.3\n' } }, {});
+    const versionsHttp = makeFakeHttp({ failures: { [VERSIONS_URL]: '连不上官方地址' } });
+    const services = createServices({ ...deps, versionsHttp: versionsHttp.client });
+
+    await expect(services.listArthasVersions(null)).resolves.toEqual({
+      ok: false,
+      versions: [],
+      error: '连不上官方地址',
+    });
+  });
 });
 
 describe('downloadArthas', () => {
