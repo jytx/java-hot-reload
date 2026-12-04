@@ -2,14 +2,13 @@
 /**
  * @file 热更新页步骤 ①：选择 Java 文件（拖拽 / 点击选择 / 粘贴路径后回车，三种方式都可以一次给多个）
  *
- * 组件只负责展示与派发：拖拽、点按钮、回车、移除这四种交互各自抛一个事件，
+ * 组件只负责展示与派发：拖拽、点按钮、回车、移除、刷新这五种交互各自抛一个事件，
  * 由 useHotRun 去调宿主能力（取路径、弹文件框）并做校验，组件不碰 window.services。
- * 文件列表是追加式的：还没选文件时显示拖放区，选了之后换成文件列表（每行：文件名、类全名、移除），
- * 下面是项目 / 模块 / 产物；两者是同一个元素，选了文件之后仍然可以继续往里拖、往粘贴框里追加。
- * 「产物」只有 prepare 编译完之后才有值（class 是那一刻才生成的），之前不显示。
+ * 文件列表是追加式的：还没选文件时显示拖放区，选了之后换成文件列表（每行：文件名、类全名、刷新、移除），
+ * 下面是项目 / 模块；两者是同一个元素，选了文件之后仍然可以继续往里拖、往粘贴框里追加。
+ * 编译产物不在这里 —— 它是执行的结果，放在步骤 ③ 的执行区里。
  */
 import { computed, ref, watch } from 'vue';
-import type { ClassFileInfo } from '../../types/run';
 import type { HotFile } from './hot-rules';
 import FileRowList from './FileRowList.vue';
 
@@ -23,21 +22,8 @@ export interface FilePickerProps {
   readonly projectName: string;
   /** 识别出的模块目录 */
   readonly moduleName: string;
-  /** 编译产物（prepare 之后才有） */
-  readonly classFiles: readonly ClassFileInfo[];
-  /** 产物主版本号（prepare 之后才有） */
-  readonly majorVersion: number | null;
-  /** 产物主版本号对应的 Java 版本（prepare 之后才有） */
-  readonly majorJavaVersion: number | null;
   /** 是否锁定文件选择（探测或执行期间） */
   readonly disabled: boolean;
-}
-
-/** 归拢后的一个类的产物 */
-interface ArtifactGroup {
-  readonly className: string;
-  /** 这个类产出的 class 文件名（内部类也在） */
-  readonly names: readonly string[];
 }
 
 const props = defineProps<FilePickerProps>();
@@ -59,15 +45,6 @@ const draft = ref('');
 
 /** 一个文件都没有：显示拖放区；有文件则显示文件列表 */
 const empty = computed(() => props.files.length === 0);
-
-/** 按类归拢的产物：类按首次出现的顺序 */
-const artifactsByClass = computed<ArtifactGroup[]>(() => {
-  const classNames = [...new Set(props.classFiles.map((file) => file.className))];
-  return classNames.map((className) => ({
-    className,
-    names: props.classFiles.filter((file) => file.className === className).map((file) => file.name),
-  }));
-});
 
 // 上层清空了列表（移除最后一个文件）时，输入框里的草稿不留着，免得看起来像还没提交的路径
 watch(empty, (isEmpty) => {
@@ -151,26 +128,6 @@ const pasteHint = computed<string>(() =>
           <dd><code>{{ props.moduleName }}</code></dd>
         </div>
       </dl>
-      <!-- 产物按类一行：类全名 → 它的 class 文件 -->
-      <ul v-if="artifactsByClass.length > 0" class="artifacts">
-        <li
-          v-for="artifact in artifactsByClass"
-          :key="artifact.className"
-          class="artifact-row"
-          :data-class-name="artifact.className"
-        >
-          <span class="artifact-label">产物</span>
-          <code class="artifact-class">{{ artifact.className }}</code>
-          <span class="faint">→</span>
-          <span class="artifact-names">
-            <code v-for="name in artifact.names" :key="name">{{ name }}</code>
-          </span>
-        </li>
-      </ul>
-      <div v-if="props.majorVersion !== null" class="artifact-version faint">
-        产物主版本号 {{ props.majorVersion
-        }}<template v-if="props.majorJavaVersion !== null">（Java {{ props.majorJavaVersion }}）</template>
-      </div>
     </template>
 
     <!-- 两种形态都有：粘贴路径后回车。用 textarea 而不是 input：input 粘贴多行文本时浏览器会把换行直接去掉，
@@ -227,37 +184,4 @@ const pasteHint = computed<string>(() =>
 .nowrap {
   white-space: nowrap;
 }
-/* 产物列表：类全名长时一类会占到两行，限高三行，更多的类在块内滚动 */
-.artifacts {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  max-height: 62px;
-  font-size: 12px;
-}
-.artifact-row {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-}
-/* 标签宽度与上面「项目」「模块」的标签一致，内容起点对齐 */
-.artifact-label { color: var(--muted); width: 30px; flex-shrink: 0; }
-/* 类全名按内容宽度排，实在放不下才从中间断开 */
-.artifact-class { overflow-wrap: anywhere; }
-/* class 文件名占满剩余宽度：多到放不下时在文件名之间换行，不把文件名从中间断开 */
-.artifact-names {
-  flex: 1 1 0;
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.artifact-names code { white-space: nowrap; }
-.artifact-version { font-size: 12px; }
 </style>

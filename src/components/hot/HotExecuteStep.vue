@@ -12,10 +12,17 @@
  * 组件只负责展示与派发：状态与动作全在 useHotRun 里。
  */
 import { computed } from 'vue';
-import type { LogLine } from '../../types/run';
+import type { ClassFileInfo, LogLine } from '../../types/run';
 import { formatResultText, resultToneOf } from './hot-format';
 import type { PipelineStages, RunResult } from './hot-rules';
 import RunLog from './RunLog.vue';
+
+/** 归拢后的一个类的产物 */
+interface ArtifactGroup {
+  readonly className: string;
+  /** 这个类产出的 class 文件名（内部类也在） */
+  readonly names: readonly string[];
+}
 
 /** 组件的属性 */
 export interface HotExecuteStepProps {
@@ -27,6 +34,12 @@ export interface HotExecuteStepProps {
   readonly ledgerSaved: boolean;
   /** 执行日志 */
   readonly logs: readonly LogLine[];
+  /** 编译产物（prepare 之后才有） */
+  readonly classFiles: readonly ClassFileInfo[];
+  /** 产物主版本号（prepare 之后才有） */
+  readonly majorVersion: number | null;
+  /** 产物主版本号对应的 Java 版本（prepare 之后才有） */
+  readonly majorJavaVersion: number | null;
   /** 是否正在执行（执行中主按钮变「中止」） */
   readonly running: boolean;
   /** 是否可以一键热更新 */
@@ -70,10 +83,19 @@ const resultText = computed(() =>
 const resultTone = computed(() =>
   props.result === null ? 'info' : resultToneOf(props.result),
 );
+
+/** 按类归拢的产物：类按首次出现的顺序 */
+const artifactsByClass = computed<ArtifactGroup[]>(() => {
+  const classNames = [...new Set(props.classFiles.map((file) => file.className))];
+  return classNames.map((className) => ({
+    className,
+    names: props.classFiles.filter((file) => file.className === className).map((file) => file.name),
+  }));
+});
 </script>
 
 <template>
-  <section class="step step-execute" :class="{ dim: props.dim, quiet: props.logs.length === 0 }">
+  <section class="step step-execute" :class="{ dim: props.dim }">
     <div class="step-head">
       <span class="step-no">3</span>
       <span class="step-title">执行</span>
@@ -122,24 +144,77 @@ const resultTone = computed(() =>
       <b>{{ resultText }}</b>
     </div>
 
+    <!-- 编译产物：编译完才有，按类一行（类全名 → 它的 class 文件） -->
+    <ul v-if="artifactsByClass.length > 0" class="artifacts">
+      <li
+        v-for="artifact in artifactsByClass"
+        :key="artifact.className"
+        class="artifact-row"
+        :data-class-name="artifact.className"
+      >
+        <span class="artifact-label">产物</span>
+        <code class="artifact-class" :title="artifact.className">{{ artifact.className }}</code>
+        <span class="faint">→</span>
+        <span class="artifact-names">
+          <code v-for="name in artifact.names" :key="name" :title="name">{{ name }}</code>
+        </span>
+      </li>
+    </ul>
+    <div v-if="props.majorVersion !== null" class="artifact-version faint">
+      产物主版本号 {{ props.majorVersion
+      }}<template v-if="props.majorJavaVersion !== null">（Java {{ props.majorJavaVersion }}）</template>
+    </div>
+
     <RunLog :logs="props.logs" @copy="emit('copy-logs')" @clear="emit('clear-logs')" />
   </section>
 </template>
 
 <style scoped>
-/* 执行区固定在底部；日志给定独立高度，行数增加时只在日志框内滚动 */
+/* 执行区占满面板的剩余高度：日志行少时不再留一大块空白 */
 .step-execute {
-  flex: 0 0 auto;
+  flex: 1 1 auto;
+  min-height: 0;
 }
+/* 日志框吃掉执行区里除标题、流水线与结果条之外的全部空间；日志多了在框内滚动 */
 .step-execute .logbox.fill {
-  flex: 0 0 170px;
-  height: 170px;
-  max-height: 170px;
+  flex: 1 1 auto;
+  min-height: 0;
 }
-/* 日志为空时（还没执行）日志框只留表头和一行「（空）」 */
-.step-execute.quiet .logbox.fill {
-  flex-basis: 64px;
-  height: 64px;
-  max-height: 64px;
+/* 产物：按类一行，类全名单行放不下就省略 */
+.artifacts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
 }
+.artifact-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+/* 标签宽度与「项目」「模块」的标签一致，内容起点对齐 */
+.artifact-label { color: var(--muted); width: 30px; flex-shrink: 0; }
+.artifact-class {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* class 文件名占满剩余宽度：放不下时从末尾省略，不把文件名从中间断开 */
+.artifact-names {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow: hidden;
+}
+.artifact-names code { white-space: nowrap; }
+.artifact-version { font-size: 12px; }
 </style>

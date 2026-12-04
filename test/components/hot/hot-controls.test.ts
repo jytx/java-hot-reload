@@ -4,10 +4,11 @@
 import { describe, expect, it } from 'vitest';
 import { mount } from '@vue/test-utils';
 import FilePicker from '../../../src/components/hot/FilePicker.vue';
+import HotExecuteStep from '../../../src/components/hot/HotExecuteStep.vue';
 import NodePicker from '../../../src/components/hot/NodePicker.vue';
 import RunLog from '../../../src/components/hot/RunLog.vue';
 import type { ServerConfig } from '../../../src/types/config';
-import type { HotFile, HotNode, ServerProbe } from '../../../src/components/hot/hot-rules';
+import type { HotFile, HotNode, PipelineStages, ServerProbe } from '../../../src/components/hot/hot-rules';
 
 const server: ServerConfig = {
   id: 's1', name: 's1', host: '127.0.0.1', port: 22, username: 'root', startText: '',
@@ -33,7 +34,7 @@ const node: HotNode = {
 
 const fileProps = {
   files: [] as HotFile[], fileError: '', projectName: '', moduleName: '',
-  classFiles: [], majorVersion: null, majorJavaVersion: null, disabled: false,
+  disabled: false,
 };
 
 /** 两个已选的文件（同一个模块） */
@@ -145,11 +146,37 @@ describe('FilePicker', () => {
     expect(wrapper.find('[data-action="add-files"]').attributes('disabled')).toBeDefined();
   });
 
-  it('产物按类显示：一次热更多个文件时每个类一行（类全名 → 它的 class 文件）', () => {
+  it('文件不合法时列表还在，红字照常显示', () => {
     const wrapper = mount(FilePicker, {
+      props: { ...fileProps, files: [FILE_A], fileError: '文件不存在：/x/A.java' },
+    });
+    expect(wrapper.findAll('.file-row')).toHaveLength(1);
+    expect(wrapper.find('.file-error').text()).toContain('文件不存在');
+  });
+});
+
+describe('执行区的产物', () => {
+  const executeProps = {
+    stages: { compile: 'done', upload: 'done', hash: 'done', replace: 'done' } as PipelineStages,
+    result: null,
+    ledgerSaved: false,
+    logs: [],
+    classFiles: [],
+    majorVersion: null,
+    majorJavaVersion: null,
+    running: false,
+    canStart: true,
+    canPreview: true,
+    canRetry: false,
+    selectionText: '2 台服务器，5 个节点',
+    dim: false,
+    canEdit: true,
+  };
+
+  it('产物按类显示：一次热更多个文件时每个类一行（类全名 → 它的 class 文件）', () => {
+    const wrapper = mount(HotExecuteStep, {
       props: {
-        ...fileProps,
-        files: [FILE_A, FILE_B],
+        ...executeProps,
         classFiles: [
           { className: 'com.x.A', name: 'A.class', path: '/t/A.class', size: 1 },
           { className: 'com.x.A', name: 'A$1.class', path: '/t/A$1.class', size: 1 },
@@ -173,17 +200,9 @@ describe('FilePicker', () => {
   });
 
   it('还没编译时没有产物这一块', () => {
-    const wrapper = mount(FilePicker, { props: { ...fileProps, files: [FILE_A], moduleName: 'demo-order' } });
+    const wrapper = mount(HotExecuteStep, { props: { ...executeProps } });
     expect(wrapper.find('.artifacts').exists()).toBe(false);
     expect(wrapper.find('.artifact-version').exists()).toBe(false);
-  });
-
-  it('文件不合法时列表还在，红字照常显示', () => {
-    const wrapper = mount(FilePicker, {
-      props: { ...fileProps, files: [FILE_A], fileError: '文件不存在：/x/A.java' },
-    });
-    expect(wrapper.findAll('.file-row')).toHaveLength(1);
-    expect(wrapper.find('.file-error').text()).toContain('文件不存在');
   });
 });
 

@@ -140,9 +140,6 @@ onMounted(() => {
           :file-error="hot.fileError.value"
           :project-name="hot.project.value?.name ?? ''"
           :module-name="hot.moduleName.value"
-          :class-files="hot.classFiles.value"
-          :major-version="hot.majorVersion.value"
-          :major-java-version="majorJavaVersion"
           :disabled="hot.locked.value"
           @pick="hot.pick"
           @drop="hot.drop"
@@ -184,13 +181,15 @@ onMounted(() => {
       </section>
     </div>
 
-    <!-- ③ 执行：固定在面板底部，日志区在内部滚动，不再撑高整个页面。
-         日志还是空的时候这一区收窄（quiet），把高度让给上面的节点列表 -->
+    <!-- ③ 执行：固定在面板底部并占满剩余高度，日志区在内部滚动，不再撑高整个页面 -->
     <HotExecuteStep
       :stages="hot.stages.value"
       :result="hot.result.value"
       :ledger-saved="hot.ledgerSaved.value"
       :logs="hot.logs.value"
+      :class-files="hot.classFiles.value"
+      :major-version="hot.majorVersion.value"
+      :major-java-version="majorJavaVersion"
       :running="hot.running.value"
       :can-start="hot.canStart.value"
       :can-preview="hot.canPreview.value"
@@ -243,9 +242,12 @@ onMounted(() => {
   min-height: 0;
   overflow: hidden;
 }
+/* 步骤区：内容多了自己内部滚动；最多占面板高度的 45%，
+   剩下的留给执行区 —— 日志区再大也不能把上面的步骤整块压没 */
 .hot-scroll {
   flex: 0 1 auto;
   min-height: 0;
+  max-height: 45%;
   overflow-y: auto;
   scrollbar-width: thin;
   display: flex;
