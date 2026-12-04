@@ -57,8 +57,8 @@ export interface HotExecuteStepProps {
   readonly dim: boolean;
   /** 可以改节点勾选（不在忙的时候） */
   readonly canEdit: boolean;
-  /** 日志区高度（像素）：由 HotPanel 按面板高度的比例算出来，拖分隔条时变 */
-  readonly logHeight: number;
+  /** 步骤区的高度上限（像素）：由 HotPanel 按面板高度的比例算出来，拖分隔条时变 */
+  readonly stepsMaxHeight: number;
 }
 
 const props = defineProps<HotExecuteStepProps>();
@@ -71,15 +71,15 @@ const emit = defineEmits<{
   'select-first': [];
   'copy-logs': [];
   'clear-logs': [];
-  /** 拖动分隔条后新的日志区高度（像素） */
-  'log-height-change': [height: number];
+  /** 拖动分隔条后新的步骤区高度上限（像素） */
+  'steps-max-change': [height: number];
 }>();
 
 /** 正在拖动分隔条 */
 const resizing = ref(false);
-/** 拖动开始时的指针位置与当时的日志区高度 */
+/** 拖动开始时的指针位置与当时的步骤区上限 */
 const dragStartY = ref(0);
-const dragStartHeight = ref(0);
+const dragStartMax = ref(0);
 
 /**
  * 按下分隔条：开始拖动
@@ -88,20 +88,20 @@ const dragStartHeight = ref(0);
 const onResizeStart = (event: MouseEvent): void => {
   resizing.value = true;
   dragStartY.value = event.clientY;
-  dragStartHeight.value = props.logHeight;
+  dragStartMax.value = props.stepsMaxHeight;
   // 按下就拦住默认行为：拖动时不要选中页面上的文字
   event.preventDefault();
 };
 
 /**
- * 拖动中：分隔条在日志框上方，向上拖日志变高
+ * 拖动中：分隔条在步骤区下沿，往上拖步骤区变矮（日志区相应变高）
  *
  * 监听挂在 window 上：按住鼠标拖到分隔条外面也继续跟手。
  * @param event - 鼠标事件
  */
 const onResizeMove = (event: MouseEvent): void => {
   if (!resizing.value) return;
-  emit('log-height-change', dragStartHeight.value + (dragStartY.value - event.clientY));
+  emit('steps-max-change', dragStartMax.value + (event.clientY - dragStartY.value));
 };
 
 /** 松开鼠标（或窗口失焦）：结束拖动 */
@@ -219,34 +219,29 @@ const artifactsByClass = computed<ArtifactGroup[]>(() => {
       </li>
     </ul>
 
-    <!-- 分隔条：拖动调整日志区高度，步骤区与日志区随之外部伸缩 -->
+    <!-- 分隔条：拖动调整上方步骤区的高度上限（内容多的时候，在步骤区与日志区之间调配） -->
     <div
       class="log-resizer"
       :class="{ active: resizing }"
       data-role="log-resizer"
-      title="拖动调整日志区高度"
+      title="拖动调整上方步骤区的高度上限"
       @mousedown="onResizeStart"
     ></div>
 
-    <RunLog
-      :logs="props.logs"
-      :height="props.logHeight"
-      @copy="emit('copy-logs')"
-      @clear="emit('clear-logs')"
-    />
+    <RunLog :logs="props.logs" @copy="emit('copy-logs')" @clear="emit('clear-logs')" />
   </section>
 </template>
 
 <style scoped>
-/* 执行区高度由内容决定：标题、流水线、结果条、产物，加上固定高度的日志框 */
+/* 执行区是网格行里的第二行：吃掉剩余空间，日志区在执行区里伸展。
+   min-height: 0 是网格项的必需项：不写的话内容会把这一行撑破，步骤区被挤下去 */
 .step-execute {
-  flex: 0 0 auto;
   min-height: 0;
 }
-/* 日志框吃掉执行区里除标题、流水线与结果条之外的全部空间；高度由 HotPanel 按比例给 */
+/* 日志框吃掉执行区里除标题、流水线与结果条之外的全部空间；日志多了在框内滚动 */
 .step-execute .logbox.fill {
-  flex: 0 0 auto;
-  min-height: 0;
+  flex: 1 1 auto;
+  min-height: 60px;
 }
 /* 分隔条：日志框与上面之间的抓手。悬停时显出一条短线，拖动时整条变蓝 */
 .log-resizer {

@@ -171,7 +171,7 @@ describe('执行区的产物', () => {
     selectionText: '2 台服务器，5 个节点',
     dim: false,
     canEdit: true,
-    logHeight: 180,
+    stepsMaxHeight: 300,
   };
 
   it('产物按类显示：一次热更多个文件时每个类一行（类全名 → 它的 class 文件）', () => {
@@ -206,24 +206,24 @@ describe('执行区的产物', () => {
     expect(wrapper.find('.artifact-version').exists()).toBe(false);
   });
 
-  it('拖动分隔条：向上拖日志区变高，向下拖变矮；松手后不再跟手', async () => {
-    const wrapper = mount(HotExecuteStep, { props: { ...executeProps, logHeight: 200 } });
+  it('拖动分隔条：往上拖步骤区上限变小，往下拖变大；松手后不再跟手', async () => {
+    const wrapper = mount(HotExecuteStep, { props: { ...executeProps, stepsMaxHeight: 300 } });
     const resizer = wrapper.find('[data-role="log-resizer"]');
     expect(resizer.exists()).toBe(true);
 
-    // 按下分隔条后向上拖 50 像素：日志区从 200 变 250
+    // 按下分隔条后往上拖 50 像素：步骤区上限从 300 变 250
     await resizer.trigger('mousedown', { clientY: 500 });
     window.dispatchEvent(new MouseEvent('mousemove', { clientY: 450 }));
-    expect(wrapper.emitted('log-height-change')?.at(-1)).toEqual([250]);
+    expect(wrapper.emitted('steps-max-change')?.at(-1)).toEqual([250]);
 
-    // 继续往下拖：高度跟着回落到起始值以下
+    // 继续往下拖：上限跟着变大
     window.dispatchEvent(new MouseEvent('mousemove', { clientY: 560 }));
-    expect(wrapper.emitted('log-height-change')?.at(-1)).toEqual([140]);
+    expect(wrapper.emitted('steps-max-change')?.at(-1)).toEqual([360]);
 
     // 松手后不再跟手
     window.dispatchEvent(new MouseEvent('mouseup', {}));
     window.dispatchEvent(new MouseEvent('mousemove', { clientY: 300 }));
-    expect(wrapper.emitted('log-height-change')).toHaveLength(2);
+    expect(wrapper.emitted('steps-max-change')).toHaveLength(2);
     wrapper.unmount();
   });
 });
@@ -309,7 +309,7 @@ describe('NodePicker', () => {
 
 describe('RunLog', () => {
   it('展示日志并派发复制与清空', async () => {
-    const wrapper = mount(RunLog, { props: { logs: [{ time: 0, level: 'info', text: '编译完成' }], height: 180 } });
+    const wrapper = mount(RunLog, { props: { logs: [{ time: 0, level: 'info', text: '编译完成' }] } });
     expect(wrapper.find('.log-text').text()).toBe('编译完成');
     await wrapper.findAll('.log-head button')[0]!.trigger('click');
     await wrapper.findAll('.log-head button')[1]!.trigger('click');

@@ -203,7 +203,7 @@ describe('事件订阅常驻', () => {
 describe('执行日志的 warn 行', () => {
   it('warn 行带上 warn 类名', () => {
     const wrapper = mount(RunLog, {
-      props: { logs: [{ time: 1, level: 'warn', text: '已请求中止' }], height: 180 },
+      props: { logs: [{ time: 1, level: 'warn', text: '已请求中止' }] },
     });
     expect(wrapper.find('.log-line.warn .log-text.warn').text()).toBe('已请求中止');
     wrapper.unmount();
