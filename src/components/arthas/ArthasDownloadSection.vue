@@ -194,6 +194,9 @@ onMounted(() => {
           :value="manualMode ? MANUAL_VERSION : version"
           @change="onVersionChange"
         >
+          <!-- 拉版本列表要访问外网，可能拉不到：下拉里明确写着在加载，
+               免得空着让人以为这块没渲染出来 -->
+          <option v-if="loadingVersions" value="" disabled>加载中…</option>
           <option v-for="item in versionOptions()" :key="item" :value="item">{{ item }}</option>
           <option :value="MANUAL_VERSION">手动输入版本号…</option>
         </select>
